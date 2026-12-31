@@ -1,0 +1,63 @@
+name: WLG Bot
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Test mode: make posters but do not send to Discord"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wlg-bot
+  cancel-in-progress: false
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install packages
+        run: pip install -r requirements.txt
+      - name: Run WLG bot
+        env:
+          DISCORD_WEBHOOK_POSTERS: ${{ secrets.DISCORD_WEBHOOK_POSTERS }}
+          DISCORD_WEBHOOK_MEMES: ${{ secrets.DISCORD_WEBHOOK_MEMES }}
+          DISCORD_WEBHOOK_CLIPS: ${{ secrets.DISCORD_WEBHOOK_CLIPS }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          IMAGE_MODE: "auto"
+          DRY_RUN: ${{ inputs.dry_run }}
+          MAX_POSTS_PER_RUN: "2"
+        run: python main.py
+      - name: Save generated posters as a backup
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wlg-posters
+          path: out/
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Remember which stories were already seen
+        if: ${{ !inputs.dry_run }}
+        run: |
+          git config user.name "WLG Bot"
+          git config user.email "wlg-bot@users.noreply.github.com"
+          git add seen.json
+          if git diff --cached --quiet; then
+            echo "No state change to save."
+          else
+            git commit -m "Update WLG bot state [skip ci]"
+            git push
+          fi
