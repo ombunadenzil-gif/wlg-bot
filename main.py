@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Whole Lotta Gaming HQ bot v2.0.
+Whole Lotta Gaming HQ bot v2.1.
 
 What it does:
 - Checks gaming news RSS feeds on a schedule (GitHub Actions).
@@ -938,6 +938,14 @@ def send_discord_text(webhook, content):
         raise RuntimeError(f"Discord error {response.status_code}: {response.text[:300]}")
 
 
+def no_embed_url(url):
+    """Wrap a URL in <> so Discord keeps it clickable but shows no preview."""
+    url = (url or "").strip()
+    if url.startswith(("http://", "https://")):
+        return f"<{url}>"
+    return url or "not provided"
+
+
 def send_discord_poster(webhook, story, caption, poster_path):
     image_info = story.get("image") or {}
     if image_info:
@@ -945,15 +953,18 @@ def send_discord_poster(webhook, story, caption, poster_path):
             f"Image: {image_info.get('provider', 'source')} | "
             f"Licence: {image_info.get('license', 'check')} | "
             f"Credit: {image_info.get('creator', 'unknown')}\n"
-            f"Image page: {image_info.get('page_url') or 'not provided'}\n"
+            f"Image page: {no_embed_url(image_info.get('page_url'))}\n"
             "Risk: YELLOW, check the picture matches the story before posting"
         )
     else:
         image_line = "Image: original WLG typography poster, no copied photo | Risk: GREEN"
+    verify = no_embed_url(story.get("link"))
+    if verify == "not provided":
+        verify = "sample story"
     header = (
         f"**{CATEGORY_LABEL.get(story['category'], 'NEWS')}** | "
         f"Score: {story.get('score', '-')} | Source: {story['source']}\n"
-        f"Verify here: {story.get('link') or 'sample story'}\n"
+        f"Verify here: {verify}\n"
         f"{image_line}\n\n"
         "COPY THIS CAPTION:\n"
         f"```\n{caption}\n```"
@@ -964,6 +975,8 @@ def send_discord_poster(webhook, story, caption, poster_path):
             data={"payload_json": json.dumps({
                 "username": "WLG Bot",
                 "content": header[:1950],
+                # 4 = SUPPRESS_EMBEDS: no link preview cards under the poster.
+                "flags": 4,
             })},
             files={"file": (poster_path.name, file_handle, "image/png")},
             timeout=60,
