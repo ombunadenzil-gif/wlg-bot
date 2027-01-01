@@ -93,7 +93,10 @@
     "340648f701cb03b20526",
     "5fb5db0f0640cd344edb",
     "556c68da8c02c25c514f",
-    "c307103e75e32cf0dc16"
+    "c307103e75e32cf0dc16",
+    "b5cea082586f25074efa",
+    "cdfb4dd57bc347777892",
+    "31651050c0bb27591fe9"
   ],
   "seen_titles": [
     "does gaming finally have its own d b cooper 4 months numerous brazen leaks cyberleek remains anonymous at large",
@@ -110,7 +113,10 @@
     "Elder Scrolls Fans Rejoice as Skyblivion Release Date Finally Revealed",
     "bbno$ apologizes after New Year\u2019s concert with Ironmouse crashes VRChat servers",
     "Sony Sues US Government Over Tariff Refunds, After Judge Ruled It Doesn't Need to Share Windfall with Consumers",
-    "\u2018I\u2019m doing fine\u2019: Toshihiro Nagoshi breaks silence on studio closure, vows to return to his roots"
+    "\u2018I\u2019m doing fine\u2019: Toshihiro Nagoshi breaks silence on studio closure, vows to return to his roots",
+    "Steam Reveals the Most Profitable Games Released in 2026, Featuring Crimson Desert, Resident Evil Requiem and Phantom Blade Zero",
+    "Narrative road-trip RPG Ithaca announced for Nintendo Switch 2",
+    "Final Fantasy 7 lead \"really worried\" it wouldn't sell, then it sold 2 million copies at launch"
   ],
   "last_digest": "2027-01-01",
   "watchlist": [
@@ -334,6 +340,38 @@
       "category": "launch",
       "date_text": "",
       "found_at": "2027-01-01T16:46:08.943920+00:00"
+    },
+    {
+      "title": "Short news: Week 50",
+      "url": "https://www.hltv.org/news/46325/short-news-week-50",
+      "source": "HLTV",
+      "category": "competition",
+      "date_text": "",
+      "found_at": "2027-01-01T18:07:32.223431+00:00"
+    },
+    {
+      "title": "Mattel Reveals an Epic Lineup of DC Comics Figures for 2027",
+      "url": "https://www.ign.com/articles/mattel-reveals-an-epic-lineup-of-dc-comics-figures-for-2027",
+      "source": "IGN",
+      "category": "new_game",
+      "date_text": "",
+      "found_at": "2027-01-01T18:07:32.223431+00:00"
+    },
+    {
+      "title": "It's happening! Skyblivion finally has a release date",
+      "url": "https://www.pcgamer.com/games/the-elder-scrolls/its-happening-skyblivion-finally-has-a-release-date/",
+      "source": "PC Gamer",
+      "category": "launch",
+      "date_text": "March 20, 2027",
+      "found_at": "2027-01-01T18:07:32.223431+00:00"
+    },
+    {
+      "title": "Why The Elder Scrolls 6's Release Date Matters for Xbox's Next Console",
+      "url": "https://gamerant.com/elder-scrolls-6-release-date-next-xbox-console-project-helix/",
+      "source": "GameRant",
+      "category": "launch",
+      "date_text": "",
+      "found_at": "2027-01-01T18:07:32.223431+00:00"
     }
   ]
 }
