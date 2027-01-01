@@ -99,7 +99,9 @@
     "31651050c0bb27591fe9",
     "a46639f3ce7a6f6115df",
     "3cb762f1ca1ee1b1fe63",
-    "f7851e4811194f3cba9e"
+    "f7851e4811194f3cba9e",
+    "17c8b5804f630164f256",
+    "50d5f2a8aadde0bdf6a9"
   ],
   "seen_titles": [
     "does gaming finally have its own d b cooper 4 months numerous brazen leaks cyberleek remains anonymous at large",
@@ -122,7 +124,9 @@
     "Final Fantasy 7 lead \"really worried\" it wouldn't sell, then it sold 2 million copies at launch",
     "Game of the Year: #1 - GTA 6 Is the Game of the Generation",
     "PC Gamer crusty RPG obsessive Ted Litchfield's top 10 games of the year",
-    "Feature: 50 Xbox Series X|S Games To Look Forward To In 2027"
+    "Feature: 50 Xbox Series X|S Games To Look Forward To In 2027",
+    "Digimon World: Reloaded is Available Now",
+    "Mattel Reveals an Epic Lineup of DC Comics Figures for 2027"
   ],
   "last_digest": "2027-01-01",
   "watchlist": [
@@ -378,6 +382,14 @@
       "category": "launch",
       "date_text": "",
       "found_at": "2027-01-01T18:07:32.223431+00:00"
+    },
+    {
+      "title": "Digimon World: Reloaded is Available Now",
+      "url": "https://gamerant.com/digimon-world-reloaded-how-to-play/",
+      "source": "GameRant",
+      "category": "launch",
+      "date_text": "",
+      "found_at": "2027-01-01T19:58:43.989100+00:00"
     }
   ]
 }
