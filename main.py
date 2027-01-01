@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-WLG Scout v2
+WLG Scout v2.1
 - Hunts interesting gaming / streamer stories from RSS sources.
 - Scores them and bins boring stuff.
 - Sends Discord story cards with caption + Gemini prompt + Ideogram prompt.
@@ -28,7 +28,7 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 STATE_PATH = Path(os.getenv("WLG_STATE_PATH", "seen.json"))
-USER_AGENT = "WLG-Scout/2.0 (+https://github.com/ombunadenzil-gif/wlg-bot)"
+USER_AGENT = "WLG-Scout/2.1 (+https://github.com/ombunadenzil-gif/wlg-bot)"
 MAX_PER_RUN = int(os.getenv("WLG_MAX_PER_RUN", "3"))
 MIN_SCORE = int(os.getenv("WLG_MIN_SCORE", "70"))
 LOOKBACK_HOURS = float(os.getenv("WLG_LOOKBACK_HOURS", "18"))
@@ -78,7 +78,8 @@ BORING_PATTERNS = [
 
 TRIGGERS = [
     (r"\bbanned\b|\bban\b", 20, "ban drama"),
-    (r"\bcaught\b|\bcheat", 20, "cheating angle"),
+    (r"\bcheat(?:ing|er|ers|s|ed)?\b|\bhack(?:ing|er|ers|s|ed)?\b|\baimbot\b|\bwallhack", 20, "cheating angle"),
+    (r"\bcaught\b", 14, "caught angle"),
     (r"\bcalls? out\b|\bcalled out\b|\bfires? back\b|\bresponds?\b|\bclaps? back\b", 18, "people will pick sides"),
     (r"\bdrama\b|\bbeef\b|\b feud\b|\baccused\b|\balleg", 18, "drama"),
     (r"\bleak", 19, "leak"),
@@ -122,10 +123,11 @@ DESIGN_POOLS = {
 }
 
 ACTION_PHRASES = [
+    "STILL AT LARGE", "NOBODY CAN CATCH HIM", "AT LARGE", "STILL ANONYMOUS",
     "CALLS OUT", "CALLED OUT", "FIRES BACK", "BANNED", "CAUGHT", "DELAYED",
     "CANCELLED", "CANCELED", "OUT NOW", "FOR FREE", "FREE", "LEAKED", "LEAK",
     "RESPONDS", "BREAKS RECORD", "SHUT DOWN", "RELEASE DATE", "ANNOUNCED",
-    "WINS", "QUIT", "FIRED", "LAUNCHES", "COMING BACK",
+    "WINS", "QUIT", "FIRED", "LAUNCHES", "COMING BACK", "ANONYMOUS",
 ]
 
 
@@ -356,7 +358,9 @@ def score_story(story, source_weight, bias, now):
     for pattern, points, reason in TRIGGERS:
         if re.search(pattern, text_lower):
             trigger_points += points
-            if reason not in reasons:
+            # Only explain the score with angles visible in the headline itself.
+            # Summary-only matches caused nonsense like "cheating angle" on a leak story.
+            if re.search(pattern, title_lower) and reason not in reasons:
                 reasons.append(reason)
     score += min(trigger_points, 34)
 
@@ -424,39 +428,136 @@ def extract_date_text(story):
     return "date in source"
 
 
+def _is_initials(word):
+    return bool(re.fullmatch(r"(?:[A-Za-z]\.){1,4}", word.strip(",;:!?\"'()[]")))
+
+
+def _looks_like_name_word(word):
+    clean = word.strip(",;:!?\"'()[]")
+    return bool(clean) and (clean[0].isupper() or _is_initials(clean))
+
+
+def _extend_for_full_name(words, cut):
+    """Never end a headline halfway through a person's name.
+
+    This is the D.B. Cooper fix: if the cut lands after initials or after the
+    first part of a capitalised name, keep going until the name is complete.
+    """
+    while 0 < cut < len(words):
+        previous = words[cut - 1]
+        following = words[cut]
+        if _is_initials(previous) and _looks_like_name_word(following):
+            cut += 1
+            continue
+        if (
+            _looks_like_name_word(previous)
+            and _looks_like_name_word(following)
+            and following.lower().strip(".,:;!?") not in {"after", "before", "with", "and", "the", "a", "an"}
+            and previous.lower().strip(".,:;!?") not in {"the", "a", "an", "does", "is", "are"}
+        ):
+            cut += 1
+            continue
+        break
+    return cut
+
+
 def make_headline(story):
     title = re.sub(r"\s*[-|]\s*(IGN|Eurogamer|Polygon|Kotaku|GameSpot|PC Gamer|Dexerto|VGC).*$", "", story.title, flags=re.I)
     title = re.sub(r"\breportedly\b", "", title, flags=re.I)
     title = re.sub(r"\s+", " ", title).strip(" .:-")
+    text_lower = f"{story.title} {story.summary}".lower()
+
+    # Trending-page rewrite for the exact pattern we just tested. The article
+    # title is clever, but GTA 6 + LEAKER + AT LARGE is what stops the scroll.
+    if story.subject and "leak" in text_lower and "at large" in text_lower:
+        return f"{story.subject.upper()} LEAKER STILL AT LARGE"
+    if story.subject and "leak" in text_lower and "anonymous" in text_lower:
+        return f"{story.subject.upper()} LEAKER STILL ANONYMOUS"
+
+    # Keep a complete opening question or exclamation. Never slice it by word count.
+    clause = re.match(r"^(.{12,110}?[?!])(?:\s+|$)", title)
+    if clause and 4 <= len(clause.group(1).split()) <= 11:
+        return clause.group(1).upper()
+
+    # Prefer a complete first clause over an arbitrary word-count chop.
+    clause_parts = re.split(r"\s+(?:[-–—]|;)\s+|,\s+(?=(?:after|before|with|as|while|but)\b)", title, flags=re.I)
+    if len(clause_parts) > 1 and 5 <= len(clause_parts[0].split()) <= 10:
+        title = clause_parts[0].strip(" .:-")
+
     words = title.split()
     if len(words) > 8:
-        # Keep up to the action phrase plus two words, never chop mid-thought.
         upper_words = [w.upper().strip(".,:;!?") for w in words]
-        cut = 7
+        cut = 8
         for phrase in ACTION_PHRASES:
             phrase_words = phrase.split()
+            found = None
             for i in range(len(upper_words) - len(phrase_words) + 1):
                 if upper_words[i:i + len(phrase_words)] == phrase_words:
-                    cut = min(len(words), i + len(phrase_words) + 2)
+                    found = i + len(phrase_words) + 2
                     break
-            else:
-                continue
-            break
-        words = words[:max(4, min(cut, 8))]
-        while words and words[-1].lower().strip(".,:;!?") in {"after", "before", "with", "and", "to", "the", "a", "of", "for", "in", "on"}:
+            if found is not None:
+                cut = found
+                break
+        cut = max(4, min(cut, 8))
+        cut = _extend_for_full_name(words, cut)
+        words = words[:cut]
+        while words and words[-1].lower().strip(".,:;!?") in {"after", "before", "with", "and", "to", "the", "a", "an", "of", "for", "in", "on", "as", "while"}:
             words.pop()
         title = " ".join(words)
     return title.upper()
 
 
-def colour_instruction(headline, subject):
-    parts = []
-    if subject and subject.upper() in headline:
-        parts.append(f'"{subject.upper()}" in purple')
+def headline_lines(headline):
+    words = headline.split()
+    if len(words) <= 4:
+        return [headline]
+    # Keep known action phrases together on the second line where possible.
     for phrase in ACTION_PHRASES:
-        if phrase in headline and (not subject or phrase != subject.upper()):
-            parts.append(f'"{phrase}" in neon green')
+        if headline.endswith(phrase) and len(headline) > len(phrase) + 3:
+            return [headline[:-(len(phrase))].strip(), phrase]
+    split_at = (len(words) + 1) // 2
+    return [" ".join(words[:split_at]), " ".join(words[split_at:])]
+
+
+def colour_instruction(headline, subject):
+    """Always return one purple phrase and one neon-green phrase.
+
+    The old version could return only "all other headline words in white",
+    which is why the tested poster came out all white.
+    """
+    clean_headline = headline.strip()
+    words = [w.strip(",;:!?\"'()[]") for w in clean_headline.split()]
+    stop_words = {"THE", "A", "AN", "IS", "ARE", "DOES", "DID", "WILL", "HAS", "HAVE", "ITS", "IT", "TO", "OF", "FOR", "IN", "ON", "AND", "OR", "WITH", "AFTER", "BEFORE"}
+    meaningful = [w for w in words if w and w not in stop_words]
+
+    purple = ""
+    if subject and subject.upper() in clean_headline:
+        purple = subject.upper()
+    elif meaningful:
+        purple = meaningful[0]
+        # Colour a full initials-plus-surname name together, e.g. D.B. COOPER.
+        start = words.index(purple) if purple in words else -1
+        if start >= 0 and _is_initials(purple) and start + 1 < len(words):
+            purple = f"{purple} {words[start + 1]}"
+
+    green = ""
+    for phrase in ACTION_PHRASES:
+        if phrase in clean_headline and phrase != purple and phrase not in purple:
+            green = phrase
             break
+    if not green and meaningful:
+        candidates = [w for w in meaningful if w not in purple.split()]
+        if candidates:
+            if len(words) >= 7 and len(candidates) >= 2:
+                green = " ".join(candidates[-2:])
+            else:
+                green = candidates[-1]
+
+    parts = []
+    if purple:
+        parts.append(f'"{purple}" in purple')
+    if green and green != purple:
+        parts.append(f'"{green}" in neon green')
     parts.append("all other headline words in white")
     return ", ".join(parts)
 
@@ -476,13 +577,20 @@ def pick_design(story, state):
     return ordered[0]
 
 
-def scene_prompt(story):
+def scene_prompt(story, design_code=""):
     subject = story.subject or "the main game or streamer from the story"
+    if story.category == "leak_rumour":
+        leak_scenes = {
+            "D01": f"hooded anonymous leaker silhouette beside a glowing phone showing a blurred {subject} map, face hidden in shadow",
+            "D02": f"candid photo of a young gamer staring at a phone with blurred {subject} leak screenshots, shocked expression, real room light",
+            "D09": f"three stacked moments: a blurred {subject} map, an anonymous hooded figure, and phone notifications exploding with leak alerts",
+            "D10": f"mystery clues about {subject} pinned on a dark board, blurred documents, question mark glow, nothing readable",
+        }
+        return leak_scenes.get(design_code, leak_scenes["D10"])
     scenes = {
         "streamer_drama": f"{subject} at a streaming setup reacting live, headset on, chat energy in the room, use an uploaded reference photo of the real person if available and do not invent a fake face",
         "launch": f"the world of {subject} on launch day, hero character or key scene, dramatic light, players rushing in",
         "delay": f"{subject} game world under dark clouds, a big calendar page tearing away, disappointed mood",
-        "leak_rumour": f"mystery clues about {subject} pinned on a dark board, blurred documents, question mark glow, nothing readable",
         "free_game": f"the world of {subject} bursting out of a glowing game case, coins and light flying, celebration mood",
         "esports": f"esports arena moment for {subject}, trophy light, crowd blurred behind, confetti in purple and green",
         "ranking": f"trophy podium for {subject}, gold light in the centre, purple and green spotlights",
@@ -504,8 +612,15 @@ def build_prompts(story, design_code, headline):
         "leak_rumour": "RUMOUR", "free_game": "FREE", "esports": "ESPORTS",
         "ranking": "TOP LIST", "update": "UPDATE", "big_news": "BREAKING",
     }.get(story.category, "BREAKING")
+    if story.category == "leak_rumour" and "leak" in story.title.lower():
+        badge = "LEAK"
     colours = colour_instruction(headline, story.subject)
-    scene = scene_prompt(story)
+    scene = scene_prompt(story, design_code)
+    lines = headline_lines(headline)
+    line_instruction = (
+        f"arranged as line 1 \"{lines[0]}\" and line 2 \"{lines[1]}\""
+        if len(lines) == 2 else "on one line"
+    )
 
     gemini = (
         f"Create a 4:5 vertical image. Design {design_code} {design_name}: {layout}. "
@@ -519,7 +634,8 @@ def build_prompts(story, design_code, headline):
         f"Scene: {scene}. {camera}, realistic photo style, natural skin, slight grain. "
         f"Dark background, {glow}. Leave clean empty space in the top left corner for a circular logo, "
         f"do not draw any logo. Small badge top right with exact text \"{badge}\". "
-        f"Headline at the bottom, huge bold italic uppercase, exact text \"{headline}\", with {colours}. "
+        f"Headline at the bottom, huge bold italic uppercase, exact text \"{headline}\", {line_instruction}, with {colours}. "
+        f"Colour only those exact headline words, do not colour any other headline words. "
         f"Small footer bottom left exact text \"@wholelottagaminghq\", bottom right exact text \"Source: {story.source}\". "
         f"No extra words, no watermark, no fake logo."
     )
@@ -532,7 +648,7 @@ def build_caption(story, headline):
         "streamer_drama": ["👀 CHAT, WHAT IS GOING ON HERE??", "😭 HE REALLY SAID THAT LIVE??", "👀 DRAMA JUST DROPPED"],
         "launch": ["🔥 IT IS FINALLY HERE", "🚨 LAUNCH DAY IS HERE", "🔥 DAY ONE GANG, WHERE YOU AT?"],
         "delay": ["😔 BAD NEWS CHAT", "🚨 DELAYED AGAIN??", "😭 WE WAITED FOR THIS?"],
-        "leak_rumour": ["👀 RUMOUR, NOT CONFIRMED", "🚨 LEAK JUST SURFACED", "👀 IF THIS IS REAL..."],
+        "leak_rumour": ["🚨 LEAK JUST DROPPED", "👀 IF THIS IS REAL...", "😭 CHAT, LOOK AT THIS LEAK"],
         "free_game": ["🚨 FREE GAME ALERT", "🔥 FREE IS FREE CHAT", "😭 TAG YOUR BROKE FRIEND"],
         "esports": ["🏆 HISTORY JUST HAPPENED", "🔥 WHAT A FINAL", "🏆 CHAMPIONS ENERGY"],
         "ranking": ["🏆 SETTLE THIS CHAT", "👀 WHO GOT ROBBED FROM THIS LIST?", "🔥 TOP LIST JUST DROPPED"],
@@ -551,7 +667,28 @@ def build_caption(story, headline):
         "big_news": "W or L chat? Defend your answer 👇",
     }
     hook = hooks.get(story.category, hooks["big_news"])[seed % 3]
+    text_lower = f"{story.title} {story.summary}".lower()
+    if story.category == "leak_rumour" and "at large" in text_lower:
+        name_match = re.search(r"\b([A-Z][A-Za-z0-9_]{2,})\s+remains anonymous", story.title)
+        months_match = re.search(r"\bafter\s+(\d+)\s+months?\b", story.title, re.I)
+        subject = story.subject or "Gaming"
+        leaker = name_match.group(1) if name_match else "the leaker"
+        duration = f" for {months_match.group(1)} months" if months_match else ""
+        fact = f"{subject} leaker {leaker} has been dropping brazen leaks{duration} and is STILL anonymous and at large."
+        tags = ["#WLG", "#WholeLottaGaming", "#GamingNews"]
+        if story.subject:
+            tags.append("#" + re.sub(r"[^A-Za-z0-9]", "", story.subject))
+        tags.append("#GamingLeaks")
+        return (
+            f"👀 NOBODY CAN CATCH HIM\n{fact}\n"
+            f"Legend for feeding us, or is he ruining {subject} for everyone?\n"
+            f"Source: {story.source}\n{' '.join(tags)}"
+        )
     fact = story.title.strip()
+    if len(fact) > 150:
+        first_clause = re.split(r"(?<=[?!])\s+|\s+[-–—]\s+", fact)[0].strip()
+        if len(first_clause) >= 35:
+            fact = first_clause
     if not fact.endswith((".", "!", "?")):
         fact += "."
     if story.category == "leak_rumour":
@@ -586,6 +723,7 @@ def story_messages(story, state):
         f"**Risk:** {story.risk}{date_line}\n"
         f"**Design:** {design_code} {design_name} (stated, rotates every post)\n"
         f"**Headline:** {headline}\n"
+        f"**Poster lines:** {' / '.join(headline_lines(headline))}\n"
         f"**Colours:** {colour_instruction(headline, story.subject)}\n"
         f"**Logo:** paste exact WLG logo top left, AI must not draw it\n\n"
         f"**COPY THIS CAPTION:**\n```text\n{caption}\n```\n"
@@ -715,7 +853,7 @@ def main():
     webhook = (os.getenv("DISCORD_WEBHOOK_POSTERS") or os.getenv("DISCORD_WEBHOOK_URL")
                or os.getenv("DISCORD_WEBHOOK") or "").strip()
 
-    print(f"WLG Scout v2 | dry_run={dry_run} force_test={force_test} min_score={MIN_SCORE}")
+    print(f"WLG Scout v2.1 | dry_run={dry_run} force_test={force_test} min_score={MIN_SCORE}")
     if not webhook and not dry_run:
         print("ERROR: DISCORD_WEBHOOK_POSTERS secret is missing.")
         return 2
