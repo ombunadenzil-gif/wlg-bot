@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """
-WLG Scout v2.1
-- Hunts interesting gaming / streamer stories from RSS sources.
-- Scores them and bins boring stuff.
-- Sends Discord story cards with caption + Gemini prompt + Ideogram prompt.
-- Does NOT make posters. The human makes the poster.
-- Rotates poster designs, always stating the design, logo zone and colours.
+WLG Scout v4 NEWS ONLY, SERIOUS MODE
+- Hunts legit recent gaming news everywhere: awards, competitions, rankings
+  and charts, new games, launch dates, free games, industry moves, records,
+  streamer drama and what streamers did, plus half-real rumours.
+- Rumours only pass with evidence, a reputable source, or backup from
+  another source. Every card is labelled CONFIRMED, REPORTED, ALLEGED or
+  HALF-REAL RUMOUR so nothing fake gets posted as fact.
+- Sends ONE Discord news card per story. No headlines, captions, designs
+  or image prompts. The human forwards the card to Meta AI and says
+  "cook this" for the poster set, Gemini prompt, Ideogram prompt, caption.
 
 Stdlib only. No pip installs needed on GitHub Actions.
 """
@@ -28,106 +32,153 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 STATE_PATH = Path(os.getenv("WLG_STATE_PATH", "seen.json"))
-USER_AGENT = "WLG-Scout/2.1 (+https://github.com/ombunadenzil-gif/wlg-bot)"
+USER_AGENT = "WLG-Scout/4.0 (+https://github.com/ombunadenzil-gif/wlg-bot)"
 MAX_PER_RUN = int(os.getenv("WLG_MAX_PER_RUN", "3"))
 MIN_SCORE = int(os.getenv("WLG_MIN_SCORE", "70"))
-LOOKBACK_HOURS = float(os.getenv("WLG_LOOKBACK_HOURS", "18"))
+LOOKBACK_HOURS = float(os.getenv("WLG_LOOKBACK_HOURS", "24"))
 
-# name, feed url, source weight, bias category
+# name, feed url, source weight, bias category, trust tier
+# OFFICIAL = the company itself. TIER 1 = strong reporting.
+# TIER 2 = solid but check. RUMOUR WATCH = leaks and claims, needs backup.
 SOURCES = [
-    ("Insider Gaming", "https://insider-gaming.com/feed/", 12, "big_news"),
-    ("Dexerto", "https://www.dexerto.com/feed/", 11, "streamer_drama"),
-    ("Dot Esports", "https://dotesports.com/feed/", 10, "esports"),
-    ("VGC", "https://www.videogameschronicle.com/feed/", 11, "big_news"),
-    ("Eurogamer", "https://www.eurogamer.net/feed", 9, "big_news"),
-    ("Polygon", "https://www.polygon.com/rss/index.xml", 8, "big_news"),
-    ("Kotaku", "https://kotaku.com/rss", 8, "big_news"),
-    ("PC Gamer", "https://www.pcgamer.com/feeds.xml", 9, "big_news"),
-    ("GameSpot", "https://www.gamespot.com/feeds/mashup/", 8, "big_news"),
-    ("IGN", "https://feeds.ign.com/ign/all", 8, "big_news"),
-    ("Gematsu", "https://www.gematsu.com/feed", 10, "launch"),
-    ("Push Square", "https://www.pushsquare.com/feeds/latest", 8, "launch"),
-    ("Nintendo Life", "https://www.nintendolife.com/feeds/latest", 8, "launch"),
-    ("Pure Xbox", "https://www.purexbox.com/feeds/latest", 8, "launch"),
-    ("Charlie INTEL", "https://www.charlieintel.com/feed/", 10, "big_news"),
-    ("Esports Insider", "https://esportsinsider.com/feed", 8, "esports"),
-    ("Xbox Wire", "https://news.xbox.com/en-us/feed/", 9, "launch"),
-    ("PlayStation Blog", "https://blog.playstation.com/feed/", 9, "launch"),
+    # Official voices
+    ("Xbox Wire", "https://news.xbox.com/en-us/feed/", 13, "launch", "OFFICIAL"),
+    ("PlayStation Blog", "https://blog.playstation.com/feed/", 13, "launch", "OFFICIAL"),
+    # Tier 1 reporting
+    ("Insider Gaming", "https://insider-gaming.com/feed/", 12, "big_news", "TIER 1"),
+    ("VGC", "https://www.videogameschronicle.com/feed/", 11, "big_news", "TIER 1"),
+    ("Dexerto", "https://www.dexerto.com/feed/", 11, "streamer_drama", "TIER 1"),
+    ("GamesIndustry.biz", "https://www.gamesindustry.biz/feed/news", 11, "industry", "TIER 1"),
+    ("Dot Esports", "https://dotesports.com/feed/", 10, "competition", "TIER 1"),
+    ("Gematsu", "https://www.gematsu.com/feed", 10, "new_game", "TIER 1"),
+    ("Charlie INTEL", "https://www.charlieintel.com/feed/", 10, "big_news", "TIER 1"),
+    ("HLTV", "https://www.hltv.org/rss/news", 10, "competition", "TIER 1"),
+    ("IGN", "https://feeds.ign.com/ign/all", 9, "big_news", "TIER 1"),
+    ("Eurogamer", "https://www.eurogamer.net/feed", 9, "big_news", "TIER 1"),
+    ("PC Gamer", "https://www.pcgamer.com/feeds.xml", 9, "big_news", "TIER 1"),
+    ("Esports Insider", "https://esportsinsider.com/feed", 9, "competition", "TIER 1"),
+    ("Ars Technica Gaming", "https://arstechnica.com/gaming/feed/", 9, "industry", "TIER 1"),
+    ("The Verge Gaming", "https://www.theverge.com/rss/games/index.xml", 9, "big_news", "TIER 1"),
+    # Tier 2, solid coverage, specific beats
+    ("Polygon", "https://www.polygon.com/rss/index.xml", 8, "big_news", "TIER 2"),
+    ("Kotaku", "https://kotaku.com/rss", 8, "big_news", "TIER 2"),
+    ("GameSpot", "https://www.gamespot.com/feeds/mashup/", 8, "big_news", "TIER 2"),
+    ("GamesRadar", "https://www.gamesradar.com/rss/", 8, "awards", "TIER 2"),
+    ("VG247", "https://www.vg247.com/feed", 8, "big_news", "TIER 2"),
+    ("Rock Paper Shotgun", "https://www.rockpapershotgun.com/feed", 8, "new_game", "TIER 2"),
+    ("Push Square", "https://www.pushsquare.com/feeds/latest", 8, "launch", "TIER 2"),
+    ("Nintendo Life", "https://www.nintendolife.com/feeds/latest", 8, "launch", "TIER 2"),
+    ("Pure Xbox", "https://www.purexbox.com/feeds/latest", 8, "launch", "TIER 2"),
+    ("Nintendo Everything", "https://nintendoeverything.com/feed/", 8, "launch", "TIER 2"),
+    ("MP1st", "https://mp1st.com/feed", 8, "big_news", "TIER 2"),
+    ("GamingonPhone", "https://gamingonphone.com/feed/", 8, "mobile", "TIER 2"),
+    ("TouchArcade", "https://toucharcade.com/feed/", 7, "mobile", "TIER 2"),
+    ("GamingBolt", "https://gamingbolt.com/feed", 7, "launch", "TIER 2"),
+    ("PCGamesN", "https://www.pcgamesn.com/mainrss.xml", 7, "big_news", "TIER 2"),
+    ("The Loadout", "https://www.theloadout.com/feed", 7, "competition", "TIER 2"),
+    ("Esports.net", "https://www.esports.net/feed/", 7, "competition", "TIER 2"),
+    ("AFK Gaming", "https://afkgaming.com/feed", 7, "competition", "TIER 2"),
+    ("TheGamer", "https://www.thegamer.com/feed/", 7, "streamer_drama", "TIER 2"),
+    # Rumour watch, useful but never trusted alone
+    ("Wccftech", "https://wccftech.com/feed/", 7, "leak_rumour", "RUMOUR WATCH"),
+    ("GameRant", "https://gamerant.com/feed/", 6, "streamer_drama", "RUMOUR WATCH"),
 ]
 
-KNOWN_SUBJECTS = [
-    "GTA 6", "GTA VI", "Grand Theft Auto", "Fortnite", "Call of Duty", "Warzone",
-    "Black Ops", "Minecraft", "Roblox", "Valorant", "Apex Legends", "EA FC",
-    "FIFA", "PlayStation", "PS5", "Xbox", "Nintendo Switch 2", "Switch 2",
-    "Pokemon", "Pokémon", "Mario", "Zelda", "Elden Ring", "Marvel Rivals",
-    "Counter-Strike", "CS2", "League of Legends", "Rocket League", "Overwatch",
-    "Destiny", "Halo", "God of War", "Spider-Man", "The Witcher", "Cyberpunk",
-    "Red Dead", "Assassin's Creed", "Resident Evil", "Final Fantasy",
-    "Kai Cenat", "IShowSpeed", "Speed", "xQc", "Adin Ross", "CaseOh", "Jynxzi",
-    "Ninja", "Pokimane", "Valkyrae", "MrBeast", "Dr Disrespect", "Asmongold",
-    "Shroud", "Tfue", "FaZe", "Twitch", "Kick", "Steam", "Epic Games",
+GAME_SUBJECTS = [
+    "GTA 6", "GTA VI", "Grand Theft Auto", "Fortnite", "Call of Duty Mobile",
+    "Call of Duty", "Warzone", "Black Ops", "Minecraft", "Roblox", "Valorant",
+    "Apex Legends", "EA FC", "FIFA", "eFootball", "Pokemon", "Pokémon",
+    "Mario", "Zelda", "Elden Ring", "Marvel Rivals", "Counter-Strike", "CS2",
+    "League of Legends", "Rocket League", "Overwatch", "Destiny", "Halo",
+    "God of War", "Spider-Man", "The Witcher", "Cyberpunk", "Red Dead",
+    "Assassin's Creed", "Resident Evil Requiem", "Resident Evil",
+    "Final Fantasy", "Free Fire", "PUBG Mobile", "Mobile Legends",
+    "Brawl Stars", "Genshin Impact", "Honkai Star Rail", "Zenless Zone Zero",
+    "Wuthering Waves", "Clash of Clans", "Clash Royale", "Metro 2039",
+    "Metro", "Witchbrook", "Massive Frontier", "The Game Awards",
+    "Golden Joystick", "BAFTA", "Streamer Awards", "Esports Awards",
 ]
+
+STREAMERS = [
+    "Kai Cenat", "IShowSpeed", "xQc", "Adin Ross", "CaseOh", "Jynxzi",
+    "Ninja", "Pokimane", "Valkyrae", "MrBeast", "Dr Disrespect", "Asmongold",
+    "Shroud", "Tfue", "FaZe", "HasanAbi", "Mizkif", "Emiru", "Ironmouse",
+    "CDawgVA", "Ludwig", "MoistCr1TiKaL", "penguinz0", "Dream", "Quackity",
+    "TommyInnit", "Sykkuno", "Disguised Toast", "LilyPichu", "OfflineTV",
+    "100 Thieves", "Nadeshot", "SypherPK", "Nick Eh 30", "LazarBeam",
+    "Muselk", "Lachlan", "Preston", "Markiplier", "jacksepticeye",
+    "PewDiePie", "CoryxKenshin", "Berleezy", "RDCWorld", "Duke Dennis",
+    "Fanum", "Agent 00", "YourRAGE", "PlaqueBoyMax", "Stable Ronaldo",
+    "JasonTheWeen", "Sketch", "N3on", "DDG", "AMP", "Speed",
+]
+
+PLATFORM_SUBJECTS = [
+    "PlayStation", "PS5", "PS6", "Xbox", "Nintendo Switch 2", "Switch 2",
+    "Nintendo", "Steam", "Epic Games", "Twitch", "Kick", "YouTube",
+]
+
+KNOWN_SUBJECTS = GAME_SUBJECTS + STREAMERS + PLATFORM_SUBJECTS
 
 BORING_PATTERNS = [
-    r"\bhow to\b", r"\bguide\b", r"\bwalkthrough\b", r"\bbest settings\b",
-    r"\btier list\b", r"\breview\b", r"\bwordle\b", r"\bconnections\b",
-    r"\bcrossword\b", r"\bquiz\b", r"\brecipe\b", r"\bhoroscope\b",
+    r"\bhow to\b", r"\bwalkthrough\b", r"\bbest settings\b", r"\bloadout\b",
+    r"\btier list\b", r"\bwordle\b", r"\bconnections\b", r"\bcrossword\b",
+    r"\bquiz\b", r"\brecipe\b", r"\bhoroscope\b", r"\bwhere to (find|buy)\b",
+    r"\ball locations\b", r"\bexplained\b$", r"\bopinion\b",
     r"\bdeals?\b.*\b\d+%\s*off\b", r"\bsale\b.*\b\d+%\s*off\b",
-    r"\bwhere to (find|buy)\b", r"\ball locations\b", r"\bexplained\b$",
 ]
 
 TRIGGERS = [
-    (r"\bbanned\b|\bban\b", 20, "ban drama"),
-    (r"\bcheat(?:ing|er|ers|s|ed)?\b|\bhack(?:ing|er|ers|s|ed)?\b|\baimbot\b|\bwallhack", 20, "cheating angle"),
-    (r"\bcaught\b", 14, "caught angle"),
-    (r"\bcalls? out\b|\bcalled out\b|\bfires? back\b|\bresponds?\b|\bclaps? back\b", 18, "people will pick sides"),
-    (r"\bdrama\b|\bbeef\b|\b feud\b|\baccused\b|\balleg", 18, "drama"),
+    # Awards and rankings
+    (r"\b(game of the year|goty)\b", 22, "GOTY race"),
+    (r"\b(nominees?|nominated|shortlist)\b", 20, "nominees list people will argue about"),
+    (r"\b(awards?|bafta|golden joystick|hall of fame)\b", 18, "award story"),
+    (r"\b(top \d+|ranked|ranking|best-selling|sales chart|most played|highest rated|number one|no\.?\s?1)\b", 20, "ranking people will fight over"),
+    (r"\b(metacritic|concurrent players|player count)\b", 16, "numbers ranking"),
+    # Competitions
+    (r"\b(grand final|championship|world cup|tournament|playoffs?)\b", 20, "competition moment"),
+    (r"\b(champions?|trophy|mvp|prize pool)\b", 18, "winner story"),
+    (r"\b(qualif\w+|bracket|roster|transfer|signs with|joins|benched|bench)\b", 14, "competition move"),
+    (r"\b(beats?|defeats?|eliminates?|knocks out)\b", 12, "match result"),
+    # New games and launches
+    (r"\b(announced|announces|revealed|reveals|unveiled)\b", 17, "new game reveal"),
+    (r"\b(gameplay trailer|first trailer|reveal trailer|gameplay reveal)\b", 17, "trailer drop"),
+    (r"\b(out now|available now|launch(es|ed)?|release date|coming (to|on)|release window)\b", 18, "launch or date"),
+    (r"\b(beta|demo|early access|pre-?order|wishlist)\b", 12, "playable soon"),
+    (r"\bdelay", 19, "delay anger"),
+    (r"\b(cancelled|canceled|cancel)\b", 19, "cancellation shock"),
+    # Rumours and leaks
     (r"\bleak", 19, "leak"),
-    (r"\bdelay", 18, "delay anger"),
-    (r"\bcancel", 18, "cancellation shock"),
-    (r"\bshut(s|ting)? down\b|\bclosing\b|\bclosed\b", 18, "shutdown shock"),
-    (r"\bfree\b", 19, "free game saves and shares"),
-    (r"\bout now\b|\blaunch(es|ed)?\b|\brelease date\b|\bcoming (to|on)\b", 17, "launch date"),
-    (r"\bbreaks? record\b|\brecord\b.*\b(million|players|viewers)\b|\bmillion (copies|players|viewers)\b", 18, "big number"),
-    (r"\blawsuit\b|\bsues?\b|\bcourt\b", 17, "legal drama"),
-    (r"\bquit\b|\bleaves?\b|\bfired\b|\bresign", 15, "shock exit"),
-    (r"\bannounc", 12, "announcement"),
-    (r"\bupdate\b|\bseason\b|\bpatch\b", 8, "update"),
-    (r"\bwins?\b|\bchampion\b|\btrophy\b|\bprize\b", 12, "winner story"),
-    (r"\brumou?r\b|\breportedly\b|\breport claims\b", 13, "rumour debate"),
+    (r"\b(rumou?r|reportedly|insider|datamine|datamined)\b", 15, "rumour debate"),
+    (r"\b(rating board|esrb|pegi|trademark|patent)\b", 15, "paper trail evidence"),
+    # Streamer drama and actions
+    (r"\b(banned|ban|unbanned|suspended)\b", 21, "ban drama"),
+    (r"\b(cheat\w*|hack\w*|aimbot|wallhack|caught)\b", 20, "cheating angle"),
+    (r"\b(calls? out|called out|fires? back|responds?|claps? back|beef|feud|drama)\b", 18, "people will pick sides"),
+    (r"\b(accused|alleg\w+|apolog\w+|deletes?|deleted)\b", 16, "drama fallout"),
+    (r"\b(million (subscribers|followers|viewers)|subathon|marathon stream|charity|raised \$|breaks? .*record)\b", 19, "streamer milestone"),
+    (r"\b(quit|quits|leaves|returns|comeback|signs|joins|retires)\b", 15, "streamer move"),
+    (r"\b(reacts?|reaction|went viral|viral|clipped)\b", 11, "viral moment"),
+    # Free, records, industry
+    (r"\bfree\b", 18, "free game saves and shares"),
+    (r"\b(redeem codes?|free codes?)\b", 16, "codes people save"),
+    (r"\b(breaks? record|record-breaking|million (copies|players|sales)|sold \d|revenue)\b", 18, "big number"),
+    (r"\b(acquir\w+|acquisition|buyout|merger|layoffs?|studio (closed|closure)|shut(s|ting)? down)\b", 19, "industry shock"),
+    (r"\b(lawsuit|sues?|court|settlement)\b", 17, "legal drama"),
+    (r"\b(price (increase|hike|rise)|subscription|game pass|playstation plus)\b", 14, "wallet story"),
+    (r"\b(fired|resign\w*|steps down|new ceo)\b", 15, "shock exit"),
+    (r"\b(expansion|dlc|new map|new mode|crossover|collaboration|season \d+)\b", 12, "major update"),
+    (r"\bupdate\b", 6, "update"),
 ]
 
-DESIGNS = {
-    "D01": ("BREAKING SPLIT", "subject large on the {side}, huge headline across the bottom third, dark fade behind the text"),
-    "D02": ("REAL PHOTO", "candid real photo filling the frame, minimal text, small headline bottom {side}, lots of natural negative space"),
-    "D03": ("VERSUS FACE-OFF", "two people split diagonally facing each other, bold VS in the centre, headline across the bottom"),
-    "D04": ("QUOTE CARD", "close-up face on the {side}, big quote style headline in the centre, blurred dark background"),
-    "D05": ("MAGAZINE COVER", "hero subject in the centre, headline at the top like a magazine cover, small fact lines down one side"),
-    "D06": ("LAUNCH COUNTDOWN", "game world scene wide shot, big glowing date circle on the {side}, headline across the bottom"),
-    "D07": ("RANKING LIST", "podium and trophy scene, numbered list panel on the {side}, headline at the top"),
-    "D08": ("BANNED STAMP", "mugshot style portrait against a dark wall, huge diagonal stamp across the middle, headline at the bottom"),
-    "D09": ("COLLAGE CHAOS", "three stacked moment panels, headline on a bold banner across the centre"),
-    "D10": ("RUMOUR MAP", "dark mystery board and map background with pinned clues and string, subject on the {side}, headline at the bottom"),
-}
-
-DESIGN_POOLS = {
-    "streamer_drama": ["D03", "D04", "D08", "D09", "D02", "D01"],
-    "launch": ["D06", "D05", "D02", "D01", "D09"],
-    "delay": ["D01", "D10", "D02", "D05"],
-    "leak_rumour": ["D10", "D01", "D09", "D02"],
-    "free_game": ["D01", "D05", "D09", "D02"],
-    "esports": ["D07", "D03", "D01", "D05"],
-    "ranking": ["D07", "D09", "D05"],
-    "update": ["D01", "D09", "D02", "D05"],
-    "big_news": ["D01", "D02", "D05", "D09", "D04"],
-}
-
-ACTION_PHRASES = [
-    "STILL AT LARGE", "NOBODY CAN CATCH HIM", "AT LARGE", "STILL ANONYMOUS",
-    "CALLS OUT", "CALLED OUT", "FIRES BACK", "BANNED", "CAUGHT", "DELAYED",
-    "CANCELLED", "CANCELED", "OUT NOW", "FOR FREE", "FREE", "LEAKED", "LEAK",
-    "RESPONDS", "BREAKS RECORD", "SHUT DOWN", "RELEASE DATE", "ANNOUNCED",
-    "WINS", "QUIT", "FIRED", "LAUNCHES", "COMING BACK", "ANONYMOUS",
+STRONG_EVIDENCE = [
+    ("datamine", "datamined files"), ("leaked footage", "leaked footage"),
+    ("leaked images", "leaked images"), ("leaked screenshots", "leaked screenshots"),
+    ("documents", "documents"), ("rating board", "rating board listing"),
+    ("esrb", "ESRB listing"), ("pegi", "PEGI listing"),
+    ("trademark", "trademark filing"), ("patent", "patent filing"),
+    ("insider", "named insider report"), ("court", "court filing"),
+    ("officially", "official word"), ("confirmed", "confirmed"),
+    ("announced", "announced"), ("trailer", "trailer shown"),
 ]
 
 
@@ -142,7 +193,10 @@ class Story:
     category: str = "big_news"
     subject: str = ""
     reasons: list = field(default_factory=list)
-    risk: str = "CHECK SOURCE"
+    risk: str = "REPORTED"
+    tier: str = "TIER 2"
+    evidence: str = ""
+    corroboration: list = field(default_factory=list)
 
     @property
     def sid(self):
@@ -152,7 +206,8 @@ class Story:
     @property
     def title_key(self):
         words = re.findall(r"[a-z0-9]+", self.title.lower())
-        stop = {"the", "a", "an", "to", "of", "for", "in", "on", "and", "is", "are", "with", "after", "new"}
+        stop = {"the", "a", "an", "to", "of", "for", "in", "on", "and", "is",
+                "are", "with", "after", "new", "as", "at", "by", "it", "its"}
         return " ".join(w for w in words if w not in stop)
 
 
@@ -194,7 +249,10 @@ def parse_date(value):
 
 
 def http_get(url, timeout=20):
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/rss+xml, application/xml, text/xml, application/json, */*"})
+    req = urllib.request.Request(url, headers={
+        "User-Agent": USER_AGENT,
+        "Accept": "application/rss+xml, application/xml, text/xml, application/json, */*",
+    })
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read()
 
@@ -224,18 +282,19 @@ def parse_feed(data, source_name):
         summary = clean_text(child_text(elem, {"description", "summary", "content", "encoded"}))
         date_raw = child_text(elem, {"pubdate", "published", "updated", "date"})
         if title and url.startswith("http"):
-            stories.append(Story(title=title, url=url, summary=summary[:900], source=source_name, published=parse_date(date_raw)))
+            stories.append(Story(title=title, url=url, summary=summary[:900],
+                                 source=source_name, published=parse_date(date_raw)))
     return stories
 
 
 def fetch_sources():
     all_stories = []
-    for name, url, _weight, _bias in SOURCES:
+    for name, url, _weight, _bias, _tier in SOURCES:
         try:
             data = http_get(url)
             found = parse_feed(data, name)
             print(f"[source] {name}: {len(found)} stories")
-            all_stories.extend(found[:40])
+            all_stories.extend(found[:50])
         except Exception as exc:
             print(f"[source] {name}: skipped ({exc})")
     return all_stories
@@ -256,8 +315,7 @@ def fetch_epic_free_games():
                 for offer in group.get("promotionalOffers", []):
                     if offer.get("discountSetting", {}).get("discountPercentage") != 0:
                         continue
-                    end_raw = offer.get("endDate", "")
-                    end = parse_date(end_raw)
+                    end = parse_date(offer.get("endDate", ""))
                     if end < now:
                         continue
                     title = clean_text(game.get("title", ""))
@@ -269,8 +327,7 @@ def fetch_epic_free_games():
                         title=f"{title} is free on Epic Games until {end.strftime('%d %B')}",
                         url=link,
                         summary=f"{title} is free to claim on Epic Games until {end.strftime('%d %B %Y')}. Claim it and keep it.",
-                        source="Epic Games",
-                        published=now,
+                        source="Epic Games", published=now, tier="OFFICIAL",
                     ))
     except Exception as exc:
         print(f"[source] Epic free games: skipped ({exc})")
@@ -279,54 +336,117 @@ def fetch_epic_free_games():
 
 def find_subject(text):
     lower = text.lower()
-    for subject in KNOWN_SUBJECTS:
-        if subject.lower() in lower:
-            return subject
-    return ""
+    matches = [s for s in KNOWN_SUBJECTS if s.lower() in lower]
+    if not matches:
+        return ""
+    # A real game or streamer beats a platform. Steam must never steal
+    # a cozy games story again. Among real subjects, the first one
+    # mentioned wins, so an xQc ban story is about xQc, not Kai.
+    non_platform = [s for s in matches if s not in PLATFORM_SUBJECTS]
+    pool = non_platform or matches
+    return sorted(pool, key=lambda s: (lower.index(s.lower()), -len(s)))[0]
+
+
+def find_streamer(text):
+    lower = text.lower()
+    matches = [s for s in STREAMERS if s.lower() in lower]
+    return sorted(matches, key=len, reverse=True)[0] if matches else ""
 
 
 def categorise(story, bias):
     text = f"{story.title} {story.summary}".lower()
     title = story.title.lower()
-    streamer_words = ["streamer", "twitch", "kick streamer", "youtuber", "content creator"]
-    drama_words = ["drama", "beef", "calls out", "called out", "banned", "accused", "responds", "fires back", "claps back", "feud"]
-    if (any(w in text for w in streamer_words) or story.subject in KNOWN_SUBJECTS[38:]) and any(w in text for w in drama_words):
+    streamer = find_streamer(text)
+    streamer_words = ["streamer", "twitch", "kick streamer", "youtuber",
+                      "content creator", "vtuber", "stream"]
+    drama_words = ["drama", "beef", "calls out", "called out", "banned",
+                   "accused", "responds", "fires back", "claps back", "feud",
+                   "apolog", "cheat", "caught", "leaked dm", "exposed"]
+    action_words = ["million subscribers", "million followers", "million viewers",
+                    "subathon", "charity", "raised", "breaks", "record",
+                    "quit", "returns", "comeback", "signs", "joins", "retires",
+                    "reacts", "viral", "did", "does", "hits", "reaches"]
+
+    if re.search(r"\b(awards?|nominees?|nominated|goty|game of the year|bafta|golden joystick|hall of fame|streamer awards|esports awards)\b", title):
+        return "awards"
+    if re.search(r"\b(top \d+|ranked|ranking|best-selling|sales chart|most played|highest rated|metacritic|number one|no\.?\s?1 on|chart)\b", title):
+        return "ranking"
+    if re.search(r"\b(tournament|championship|grand final|world cup|playoffs?|prize pool|mvp|qualif\w+|bracket)\b", text) or bias == "competition":
+        if re.search(r"\b(tournament|championship|grand final|world cup|playoffs?|prize pool|mvp|qualif\w+|bracket|champions?|beats?|defeats?|eliminates?|roster|transfer|benched)\b", text):
+            return "competition"
+    if (streamer or any(w in text for w in streamer_words)) and any(w in text for w in drama_words):
         return "streamer_drama"
-    if "free" in title and any(w in text for w in ["epic", "steam", "gog", "prime gaming", "claim"]):
-        return "free_game"
     if re.search(r"\bdelay", title):
         return "delay"
-    if re.search(r"\bleak|rumou?r|reportedly\b", title):
+    if re.search(r"\b(cancelled|canceled|shut(s|ting)? down|studio closed|closure)\b", title):
+        return "industry"
+    if re.search(r"\bleak|rumou?r|reportedly|insider claims|datamine", title):
         return "leak_rumour"
-    if re.search(r"\bout now\b|\blaunch|\brelease date\b|\bcoming (to|on)\b|\bavailable now\b", title):
+    if "free" in title and any(w in text for w in ["epic", "steam", "gog", "prime gaming", "claim", "redeem", "codes"]):
+        return "free_game"
+    if re.search(r"\b(redeem codes?|free codes?)\b", title):
+        return "free_game"
+    if (streamer or any(w in text for w in streamer_words)) and any(w in text for w in action_words):
+        return "streamer_action"
+    if re.search(r"\b(announced|announces|revealed|reveals|unveiled|new game|sequel announced)\b", title):
+        return "new_game"
+    if re.search(r"\b(out now|available now|launch(es|ed)?|release date|coming (to|on)|release window|beta|demo|early access)\b", title):
         return "launch"
-    if re.search(r"\btop \d+\b|\branked\b|\bnominees\b|\bleaderboard\b", title):
-        return "ranking"
-    if bias == "esports" or re.search(r"\bchampion\b|\btournament\b|\bgrand final\b|\bprize pool\b", text):
-        return "esports"
-    if re.search(r"\bupdate\b|\bseason \d+\b|\bpatch\b", title):
-        return "update"
-    if bias == "streamer_drama" and any(w in text for w in streamer_words):
-        return "streamer_drama"
+    if re.search(r"\b(acquir\w+|acquisition|layoffs?|lawsuit|sues?|price (increase|hike)|revenue|sales milestone|million copies)\b", text):
+        return "industry"
+    if re.search(r"\b(breaks? record|record-breaking|concurrent players|player count|million players)\b", text):
+        return "record"
+    if re.search(r"\b(expansion|dlc|new map|new mode|crossover|collaboration|season \d+|major update)\b", title):
+        return "major_update"
+    if bias in {"mobile", "competition", "awards", "industry", "new_game"}:
+        return bias if bias != "mobile" else "launch"
     return "big_news"
 
 
-def score_story(story, source_weight, bias, now):
+def detect_evidence(text_lower):
+    found = [label for needle, label in STRONG_EVIDENCE if needle in text_lower]
+    return ", ".join(found[:3])
+
+
+def score_story(story, source_weight, bias, tier, now):
     title_lower = story.title.lower()
     text = f"{story.title} {story.summary}"
     text_lower = text.lower()
-
-    for pattern in BORING_PATTERNS:
-        if re.search(pattern, title_lower):
-            # A free game deal is not boring. Everything else in the bin stays binned.
-            if not ("free" in title_lower and "deal" in pattern):
-                story.score = 0
-                story.reasons = ["boring filter"]
-                return story
-
-    # Entertainment filter for broad feeds: movies/TV only pass with a big game subject.
+    story.tier = tier
     story.subject = find_subject(text)
-    if re.search(r"\b(movie|film|tv show|series|episode|trailer for the film)\b", title_lower) and not story.subject:
+    story.evidence = detect_evidence(text_lower)
+
+    # Boring bin, with exemptions for stories chat actually saves.
+    exempt = bool(re.search(
+        r"\b(redeem codes?|free codes?|nominees?|awards?|ranked|ranking|top \d+|highest rated|best-selling)\b",
+        title_lower))
+    for pattern in BORING_PATTERNS:
+        if re.search(pattern, title_lower) and not exempt:
+            story.score = 0
+            story.reasons = ["boring filter"]
+            return story
+    if re.search(r"\bguide\b", title_lower) and not exempt:
+        story.score = 0
+        story.reasons = ["boring filter"]
+        return story
+    if re.search(r"\breview\b", title_lower) and not exempt:
+        story.score = 0
+        story.reasons = ["boring filter"]
+        return story
+    # Small patches are not news unless a giant game changes in a big way.
+    if re.search(r"\b(patch notes|hotfix|bug fixes)\b", title_lower) and not re.search(
+            r"\b(new map|new mode|season|expansion|ranked reset|ban wave)\b", title_lower):
+        story.score = 0
+        story.reasons = ["small patch"]
+        return story
+    # PC hardware noise from broad feeds, console hardware still counts.
+    if re.search(r"\b(gpu|cpu|graphics card|driver|benchmark|motherboard|ssd)\b", title_lower) and not re.search(
+            r"\b(ps5|ps6|playstation|xbox|switch|handheld|console)\b", title_lower):
+        story.score = 0
+        story.reasons = ["hardware noise"]
+        return story
+    # Movies and TV only pass tied to a real game subject.
+    if re.search(r"\b(movie|film|tv show|series|episode)\b", title_lower) and not story.subject:
         story.score = 0
         story.reasons = ["not gaming enough"]
         return story
@@ -337,56 +457,123 @@ def score_story(story, source_weight, bias, now):
         story.reasons = ["too old"]
         return story
 
-    score = 28 + source_weight
+    score = 18 + source_weight
     reasons = []
     if age_hours < 1:
-        score += 18; reasons.append("fresh")
+        score += 12; reasons.append("fresh")
     elif age_hours < 3:
-        score += 14; reasons.append("fresh")
+        score += 10; reasons.append("fresh")
     elif age_hours < 6:
-        score += 10
+        score += 8
     elif age_hours < 12:
-        score += 6
+        score += 5
     else:
-        score += 2
+        score += 3
 
     if story.subject:
-        score += 15
+        score += 10
         reasons.append(f"{story.subject} pulls comments")
 
     trigger_points = 0
     for pattern, points, reason in TRIGGERS:
         if re.search(pattern, text_lower):
             trigger_points += points
-            # Only explain the score with angles visible in the headline itself.
-            # Summary-only matches caused nonsense like "cheating angle" on a leak story.
             if re.search(pattern, title_lower) and reason not in reasons:
                 reasons.append(reason)
-    score += min(trigger_points, 34)
+    score += min(trigger_points, 30)
 
     story.category = categorise(story, bias)
-    if story.category in {"streamer_drama", "free_game", "launch", "delay", "leak_rumour"}:
-        score += 8
+    if story.category in {"awards", "ranking", "competition", "new_game",
+                          "launch", "streamer_drama", "streamer_action",
+                          "leak_rumour", "free_game", "delay", "industry"}:
+        score += 6
     if bias == story.category:
         score += 4
+    if tier == "OFFICIAL":
+        score += 4
+        reasons.append("official source")
 
-    if re.search(r"\brumou?r|reportedly|alleg|accused|claims?\b", text_lower):
-        story.risk = "RUMOUR / ALLEGED - word it carefully"
-    elif story.source in {"Xbox Wire", "PlayStation Blog", "Epic Games"} or re.search(r"\bout now\b|\bofficially\b|\bconfirmed\b", text_lower):
+    # Trust label. This is the serious part.
+    if tier == "OFFICIAL" or re.search(r"\b(officially|confirmed|announced by)\b", text_lower):
         story.risk = "CONFIRMED"
+    elif re.search(r"\b(accused|alleg\w+|claims? in (a )?lawsuit)\b", text_lower):
+        story.risk = "ALLEGED, word it carefully"
+    elif story.category == "leak_rumour" or re.search(
+            r"\b(rumou?r|reportedly|insider|leak|datamine|sources say)\b", text_lower):
+        story.risk = "HALF-REAL RUMOUR, not confirmed"
     else:
-        story.risk = "REPORTED - check source link"
+        story.risk = "REPORTED"
 
     story.score = min(score, 100)
-    story.reasons = reasons[:4]
+    story.reasons = reasons[:5]
     return story
 
 
-def similar_title(a, b):
-    aw = set(a.split()); bw = set(b.split())
+def title_tokens(story):
+    synonyms = {"reportedly": "report", "reports": "report",
+                "rumours": "rumour", "rumors": "rumour", "rumor": "rumour",
+                "claims": "claim", "claimed": "claim", "delayed": "delay",
+                "delays": "delay", "leaked": "leak", "leaks": "leak",
+                "announced": "announce", "announces": "announce",
+                "revealed": "reveal", "reveals": "reveal",
+                "banned": "ban", "wins": "win", "won": "win"}
+    tokens = set()
+    for word in story.title_key.split():
+        word = synonyms.get(word, word)
+        if len(word) > 4 and word.endswith("ed"):
+            word = word[:-2]
+        elif len(word) > 3 and word.endswith("s"):
+            word = word[:-1]
+        tokens.add(word)
+    return tokens
+
+
+def same_story(a, b):
+    aw, bw = title_tokens(a), title_tokens(b)
     if not aw or not bw:
         return False
-    return len(aw & bw) / max(1, min(len(aw), len(bw))) >= 0.78
+    shared = aw & bw
+    overlap = len(shared) / max(1, min(len(aw), len(bw)))
+    if overlap >= 0.62 and len(shared) >= 3:
+        return True
+    # Same subject plus shared action words counts as the same story
+    # even when headlines are worded differently.
+    if a.subject and a.subject == b.subject:
+        subject_words = set(re.findall(r"[a-z0-9]+", a.subject.lower()))
+        if len(shared - subject_words) >= 2 and overlap >= 0.4:
+            return True
+    return False
+
+
+def cluster_and_verify(candidates):
+    """Merge duplicates, boost backed stories, hold back weak rumours."""
+    ordered = sorted(candidates, key=lambda s: (s.score, s.published), reverse=True)
+    kept = []
+    for story in ordered:
+        match = None
+        for other in kept:
+            if same_story(story, other):
+                match = other
+                break
+        if match is None:
+            kept.append(story)
+        elif story.source != match.source and story.source not in match.corroboration:
+            match.corroboration.append(story.source)
+    for story in kept:
+        if story.corroboration:
+            boost = min(6 * len(story.corroboration), 18)
+            story.score = min(100, story.score + boost)
+            note = f"backed by {len(story.corroboration) + 1} sources"
+            if note not in story.reasons:
+                story.reasons.append(note)
+        # Half-real gate: a lone weak rumour does not get sent.
+        if story.risk.startswith("HALF-REAL"):
+            strong = bool(story.evidence) and not story.evidence.startswith("confirmed")
+            reputable = story.tier in {"OFFICIAL", "TIER 1"}
+            if not story.corroboration and not strong and not reputable:
+                story.score = min(story.score, MIN_SCORE - 1)
+                story.reasons.append("single weak rumour, held back")
+    return kept
 
 
 def load_state():
@@ -394,23 +581,26 @@ def load_state():
         try:
             data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
             if isinstance(data, list):
-                return {"seen": data, "seen_titles": [], "last_design": "", "last_digest": "", "launches": []}
+                return {"seen": data, "seen_titles": [], "last_digest": "", "watchlist": []}
             data.setdefault("seen", [])
             data.setdefault("seen_titles", [])
-            data.setdefault("last_design", "")
             data.setdefault("last_digest", "")
-            data.setdefault("launches", [])
+            # Old v2 state used "launches", keep reading it.
+            data.setdefault("watchlist", data.get("launches", []))
             return data
         except Exception:
             pass
-    return {"seen": [], "seen_titles": [], "last_design": "", "last_digest": "", "launches": []}
+    return {"seen": [], "seen_titles": [], "last_digest": "", "watchlist": []}
 
 
 def save_state(state):
-    state["seen"] = state.get("seen", [])[-900:]
-    state["seen_titles"] = state.get("seen_titles", [])[-500:]
+    state["seen"] = state.get("seen", [])[-1200:]
+    state["seen_titles"] = state.get("seen_titles", [])[-700:]
     cutoff = (datetime.now(timezone.utc) - timedelta(days=14)).isoformat()
-    state["launches"] = [x for x in state.get("launches", []) if x.get("found_at", "") >= cutoff][-80:]
+    state["watchlist"] = [x for x in state.get("watchlist", [])
+                          if x.get("found_at", "") >= cutoff][-100:]
+    state.pop("last_design", None)
+    state.pop("launches", None)
     STATE_PATH.write_text(json.dumps(state, indent=2), encoding="utf-8")
 
 
@@ -425,316 +615,51 @@ def extract_date_text(story):
     for word in ["today", "tomorrow", "this week", "next week"]:
         if re.search(rf"\b{word}\b", text, re.I):
             return word
-    return "date in source"
+    return ""
 
 
-def _is_initials(word):
-    return bool(re.fullmatch(r"(?:[A-Za-z]\.){1,4}", word.strip(",;:!?\"'()[]")))
+CATEGORY_LABELS = {
+    "awards": "AWARDS", "ranking": "RANKING", "competition": "COMPETITION",
+    "new_game": "NEW GAME", "launch": "LAUNCH / DATE",
+    "streamer_drama": "STREAMER DRAMA", "streamer_action": "STREAMER ACTION",
+    "leak_rumour": "LEAK / RUMOUR", "free_game": "FREE / CODES",
+    "delay": "DELAY", "industry": "INDUSTRY", "record": "RECORD NUMBERS",
+    "major_update": "MAJOR UPDATE", "big_news": "BIG NEWS",
+}
 
 
-def _looks_like_name_word(word):
-    clean = word.strip(",;:!?\"'()[]")
-    return bool(clean) and (clean[0].isupper() or _is_initials(clean))
-
-
-def _extend_for_full_name(words, cut):
-    """Never end a headline halfway through a person's name.
-
-    This is the D.B. Cooper fix: if the cut lands after initials or after the
-    first part of a capitalised name, keep going until the name is complete.
-    """
-    while 0 < cut < len(words):
-        previous = words[cut - 1]
-        following = words[cut]
-        if _is_initials(previous) and _looks_like_name_word(following):
-            cut += 1
-            continue
-        if (
-            _looks_like_name_word(previous)
-            and _looks_like_name_word(following)
-            and following.lower().strip(".,:;!?") not in {"after", "before", "with", "and", "the", "a", "an"}
-            and previous.lower().strip(".,:;!?") not in {"the", "a", "an", "does", "is", "are"}
-        ):
-            cut += 1
-            continue
-        break
-    return cut
-
-
-def make_headline(story):
-    title = re.sub(r"\s*[-|]\s*(IGN|Eurogamer|Polygon|Kotaku|GameSpot|PC Gamer|Dexerto|VGC).*$", "", story.title, flags=re.I)
-    title = re.sub(r"\breportedly\b", "", title, flags=re.I)
-    title = re.sub(r"\s+", " ", title).strip(" .:-")
-    text_lower = f"{story.title} {story.summary}".lower()
-
-    # Trending-page rewrite for the exact pattern we just tested. The article
-    # title is clever, but GTA 6 + LEAKER + AT LARGE is what stops the scroll.
-    if story.subject and "leak" in text_lower and "at large" in text_lower:
-        return f"{story.subject.upper()} LEAKER STILL AT LARGE"
-    if story.subject and "leak" in text_lower and "anonymous" in text_lower:
-        return f"{story.subject.upper()} LEAKER STILL ANONYMOUS"
-
-    # Keep a complete opening question or exclamation. Never slice it by word count.
-    clause = re.match(r"^(.{12,110}?[?!])(?:\s+|$)", title)
-    if clause and 4 <= len(clause.group(1).split()) <= 11:
-        return clause.group(1).upper()
-
-    # Prefer a complete first clause over an arbitrary word-count chop.
-    clause_parts = re.split(r"\s+(?:[-–—]|;)\s+|,\s+(?=(?:after|before|with|as|while|but)\b)", title, flags=re.I)
-    if len(clause_parts) > 1 and 5 <= len(clause_parts[0].split()) <= 10:
-        title = clause_parts[0].strip(" .:-")
-
-    words = title.split()
-    if len(words) > 8:
-        upper_words = [w.upper().strip(".,:;!?") for w in words]
-        cut = 8
-        for phrase in ACTION_PHRASES:
-            phrase_words = phrase.split()
-            found = None
-            for i in range(len(upper_words) - len(phrase_words) + 1):
-                if upper_words[i:i + len(phrase_words)] == phrase_words:
-                    found = i + len(phrase_words) + 2
-                    break
-            if found is not None:
-                cut = found
-                break
-        cut = max(4, min(cut, 8))
-        cut = _extend_for_full_name(words, cut)
-        words = words[:cut]
-        while words and words[-1].lower().strip(".,:;!?") in {"after", "before", "with", "and", "to", "the", "a", "an", "of", "for", "in", "on", "as", "while"}:
-            words.pop()
-        title = " ".join(words)
-    return title.upper()
-
-
-def headline_lines(headline):
-    words = headline.split()
-    if len(words) <= 4:
-        return [headline]
-    # Keep known action phrases together on the second line where possible.
-    for phrase in ACTION_PHRASES:
-        if headline.endswith(phrase) and len(headline) > len(phrase) + 3:
-            return [headline[:-(len(phrase))].strip(), phrase]
-    split_at = (len(words) + 1) // 2
-    return [" ".join(words[:split_at]), " ".join(words[split_at:])]
-
-
-def colour_instruction(headline, subject):
-    """Always return one purple phrase and one neon-green phrase.
-
-    The old version could return only "all other headline words in white",
-    which is why the tested poster came out all white.
-    """
-    clean_headline = headline.strip()
-    words = [w.strip(",;:!?\"'()[]") for w in clean_headline.split()]
-    stop_words = {"THE", "A", "AN", "IS", "ARE", "DOES", "DID", "WILL", "HAS", "HAVE", "ITS", "IT", "TO", "OF", "FOR", "IN", "ON", "AND", "OR", "WITH", "AFTER", "BEFORE"}
-    meaningful = [w for w in words if w and w not in stop_words]
-
-    purple = ""
-    if subject and subject.upper() in clean_headline:
-        purple = subject.upper()
-    elif meaningful:
-        purple = meaningful[0]
-        # Colour a full initials-plus-surname name together, e.g. D.B. COOPER.
-        start = words.index(purple) if purple in words else -1
-        if start >= 0 and _is_initials(purple) and start + 1 < len(words):
-            purple = f"{purple} {words[start + 1]}"
-
-    green = ""
-    for phrase in ACTION_PHRASES:
-        if phrase in clean_headline and phrase != purple and phrase not in purple:
-            green = phrase
-            break
-    if not green and meaningful:
-        candidates = [w for w in meaningful if w not in purple.split()]
-        if candidates:
-            if len(words) >= 7 and len(candidates) >= 2:
-                green = " ".join(candidates[-2:])
-            else:
-                green = candidates[-1]
-
-    parts = []
-    if purple:
-        parts.append(f'"{purple}" in purple')
-    if green and green != purple:
-        parts.append(f'"{green}" in neon green')
-    parts.append("all other headline words in white")
-    return ", ".join(parts)
-
-
-def pick_design(story, state):
-    pool = list(DESIGN_POOLS.get(story.category, DESIGN_POOLS["big_news"]))
-    title_lower = story.title.lower()
-    if "ban" not in title_lower and "D08" in pool:
-        pool.remove("D08")  # Banned Stamp only for actual bans
-    if story.category not in {"leak_rumour", "delay"} and "D10" in pool:
-        pool.remove("D10")  # Rumour Map only for rumours, leaks and delays
-    seed = int(hashlib.sha1(story.sid.encode()).hexdigest()[:6], 16)
-    ordered = pool[seed % len(pool):] + pool[:seed % len(pool)]
-    for code in ordered:
-        if code != state.get("last_design"):
-            return code
-    return ordered[0]
-
-
-def scene_prompt(story, design_code=""):
-    subject = story.subject or "the main game or streamer from the story"
-    if story.category == "leak_rumour":
-        leak_scenes = {
-            "D01": f"hooded anonymous leaker silhouette beside a glowing phone showing a blurred {subject} map, face hidden in shadow",
-            "D02": f"candid photo of a young gamer staring at a phone with blurred {subject} leak screenshots, shocked expression, real room light",
-            "D09": f"three stacked moments: a blurred {subject} map, an anonymous hooded figure, and phone notifications exploding with leak alerts",
-            "D10": f"mystery clues about {subject} pinned on a dark board, blurred documents, question mark glow, nothing readable",
-        }
-        return leak_scenes.get(design_code, leak_scenes["D10"])
-    scenes = {
-        "streamer_drama": f"{subject} at a streaming setup reacting live, headset on, chat energy in the room, use an uploaded reference photo of the real person if available and do not invent a fake face",
-        "launch": f"the world of {subject} on launch day, hero character or key scene, dramatic light, players rushing in",
-        "delay": f"{subject} game world under dark clouds, a big calendar page tearing away, disappointed mood",
-        "free_game": f"the world of {subject} bursting out of a glowing game case, coins and light flying, celebration mood",
-        "esports": f"esports arena moment for {subject}, trophy light, crowd blurred behind, confetti in purple and green",
-        "ranking": f"trophy podium for {subject}, gold light in the centre, purple and green spotlights",
-        "update": f"{subject} gameplay world changing, new map energy, characters looking shocked at the change",
-        "big_news": f"the key scene from the {subject} story, dramatic gaming news moment, real photo energy",
-    }
-    return scenes.get(story.category, scenes["big_news"])
-
-
-def build_prompts(story, design_code, headline):
-    design_name, layout_template = DESIGNS[design_code]
-    seed = int(hashlib.sha1((story.sid + design_code).encode()).hexdigest()[:6], 16)
-    side = "left" if seed % 2 == 0 else "right"
-    glow = "purple glow on the left, green glow on the right" if seed % 3 else "green glow on the left, purple glow on the right"
-    camera = ["close-up camera", "wide cinematic camera", "low angle camera", "over-the-shoulder camera"][seed % 4]
-    layout = layout_template.format(side=side)
-    badge = {
-        "streamer_drama": "DRAMA", "launch": "OUT NOW", "delay": "DELAYED",
-        "leak_rumour": "RUMOUR", "free_game": "FREE", "esports": "ESPORTS",
-        "ranking": "TOP LIST", "update": "UPDATE", "big_news": "BREAKING",
-    }.get(story.category, "BREAKING")
-    if story.category == "leak_rumour" and "leak" in story.title.lower():
-        badge = "LEAK"
-    colours = colour_instruction(headline, story.subject)
-    scene = scene_prompt(story, design_code)
-    lines = headline_lines(headline)
-    line_instruction = (
-        f"arranged as line 1 \"{lines[0]}\" and line 2 \"{lines[1]}\""
-        if len(lines) == 2 else "on one line"
-    )
-
-    gemini = (
-        f"Create a 4:5 vertical image. Design {design_code} {design_name}: {layout}. "
-        f"Scene: {scene}. {camera}, candid real photo style, natural skin, slight grain, "
-        f"no beauty filter, no cartoon look. Dark background, {glow}. "
-        f"Leave clean empty space in the top left corner for a circular logo, do not draw any logo. "
-        f"Leave the bottom third darker and emptier for headline text. No text, no words, no watermark."
-    )
-    ideogram = (
-        f"Create a 4:5 vertical gaming news poster. Design {design_code} {design_name}: {layout}. "
-        f"Scene: {scene}. {camera}, realistic photo style, natural skin, slight grain. "
-        f"Dark background, {glow}. Leave clean empty space in the top left corner for a circular logo, "
-        f"do not draw any logo. Small badge top right with exact text \"{badge}\". "
-        f"Headline at the bottom, huge bold italic uppercase, exact text \"{headline}\", {line_instruction}, with {colours}. "
-        f"Colour only those exact headline words, do not colour any other headline words. "
-        f"Small footer bottom left exact text \"@wholelottagaminghq\", bottom right exact text \"Source: {story.source}\". "
-        f"No extra words, no watermark, no fake logo."
-    )
-    return design_name, gemini, ideogram
-
-
-def build_caption(story, headline):
-    seed = int(hashlib.sha1(story.sid.encode()).hexdigest()[:4], 16)
-    hooks = {
-        "streamer_drama": ["👀 CHAT, WHAT IS GOING ON HERE??", "😭 HE REALLY SAID THAT LIVE??", "👀 DRAMA JUST DROPPED"],
-        "launch": ["🔥 IT IS FINALLY HERE", "🚨 LAUNCH DAY IS HERE", "🔥 DAY ONE GANG, WHERE YOU AT?"],
-        "delay": ["😔 BAD NEWS CHAT", "🚨 DELAYED AGAIN??", "😭 WE WAITED FOR THIS?"],
-        "leak_rumour": ["🚨 LEAK JUST DROPPED", "👀 IF THIS IS REAL...", "😭 CHAT, LOOK AT THIS LEAK"],
-        "free_game": ["🚨 FREE GAME ALERT", "🔥 FREE IS FREE CHAT", "😭 TAG YOUR BROKE FRIEND"],
-        "esports": ["🏆 HISTORY JUST HAPPENED", "🔥 WHAT A FINAL", "🏆 CHAMPIONS ENERGY"],
-        "ranking": ["🏆 SETTLE THIS CHAT", "👀 WHO GOT ROBBED FROM THIS LIST?", "🔥 TOP LIST JUST DROPPED"],
-        "update": ["🚨 THE GAME JUST CHANGED", "👀 UPDATE JUST DROPPED", "🔥 DID THEY COOK OR RUIN IT?"],
-        "big_news": ["🚨 BREAKING", "👀 CHAT, LOOK AT THIS", "🔥 BIG NEWS JUST DROPPED"],
-    }
-    questions = {
-        "streamer_drama": "Who is in the right here? Pick a side, no fence sitting 👇",
-        "launch": "Day one or you waiting for reviews? 👀",
-        "delay": "Rather wait for a good game or you are tired of delays?",
-        "leak_rumour": "W leak or this just ruined the surprise?",
-        "free_game": "Tag that one friend who needs this 😭",
-        "esports": "Best team right now or just a lucky run?",
-        "ranking": "Who is taking it home, and who got robbed?",
-        "update": "Did they cook or ruin it?",
-        "big_news": "W or L chat? Defend your answer 👇",
-    }
-    hook = hooks.get(story.category, hooks["big_news"])[seed % 3]
-    text_lower = f"{story.title} {story.summary}".lower()
-    if story.category == "leak_rumour" and "at large" in text_lower:
-        name_match = re.search(r"\b([A-Z][A-Za-z0-9_]{2,})\s+remains anonymous", story.title)
-        months_match = re.search(r"\bafter\s+(\d+)\s+months?\b", story.title, re.I)
-        subject = story.subject or "Gaming"
-        leaker = name_match.group(1) if name_match else "the leaker"
-        duration = f" for {months_match.group(1)} months" if months_match else ""
-        fact = f"{subject} leaker {leaker} has been dropping brazen leaks{duration} and is STILL anonymous and at large."
-        tags = ["#WLG", "#WholeLottaGaming", "#GamingNews"]
-        if story.subject:
-            tags.append("#" + re.sub(r"[^A-Za-z0-9]", "", story.subject))
-        tags.append("#GamingLeaks")
-        return (
-            f"👀 NOBODY CAN CATCH HIM\n{fact}\n"
-            f"Legend for feeding us, or is he ruining {subject} for everyone?\n"
-            f"Source: {story.source}\n{' '.join(tags)}"
-        )
-    fact = story.title.strip()
-    if len(fact) > 150:
-        first_clause = re.split(r"(?<=[?!])\s+|\s+[-–—]\s+", fact)[0].strip()
-        if len(first_clause) >= 35:
-            fact = first_clause
-    if not fact.endswith((".", "!", "?")):
-        fact += "."
-    if story.category == "leak_rumour":
-        fact = f"Reports say: {fact} Nothing official yet."
-    if story.category == "streamer_drama" and story.risk.startswith("RUMOUR"):
-        fact = f"According to reports: {fact}"
-    tags = ["#WLG", "#WholeLottaGaming", "#GamingNews"]
-    if story.subject:
-        tags.append("#" + re.sub(r"[^A-Za-z0-9]", "", story.subject))
-    if story.category == "streamer_drama":
-        tags.append("#StreamerDrama")
-    elif story.category == "free_game":
-        tags.append("#FreeGame")
-    elif story.category == "launch":
-        tags.append("#NewGame")
-    return f"{hook}\n{fact}\n{questions.get(story.category, questions['big_news'])}\nSource: {story.source}\n{' '.join(tags)}"
-
-
-def story_messages(story, state):
-    headline = make_headline(story)
-    design_code = pick_design(story, state)
-    design_name, gemini, ideogram = build_prompts(story, design_code, headline)
-    caption = build_caption(story, headline)
+def story_messages(story):
+    """News only. No headline, caption, design or image prompt from the bot."""
     why = ", ".join(story.reasons) if story.reasons else "strong story"
-    date_line = ""
-    if story.category in {"launch", "delay", "free_game"}:
-        date_line = f"\n**Date:** {extract_date_text(story)}"
-    card = (
-        f"🔥 **SCORE {story.score}/100 | {story.category.replace('_', ' ').upper()}**\n"
-        f"**Story:** {story.title}\n"
-        f"**Why it will pop:** {why}\n"
-        f"**Risk:** {story.risk}{date_line}\n"
-        f"**Design:** {design_code} {design_name} (stated, rotates every post)\n"
-        f"**Headline:** {headline}\n"
-        f"**Poster lines:** {' / '.join(headline_lines(headline))}\n"
-        f"**Colours:** {colour_instruction(headline, story.subject)}\n"
-        f"**Logo:** paste exact WLG logo top left, AI must not draw it\n\n"
-        f"**COPY THIS CAPTION:**\n```text\n{caption}\n```\n"
-        f"Verify first: <{story.url}>"
-    )
-    prompts = (
-        f"🎨 **{design_code} {design_name} PROMPTS**\n"
-        f"**Gemini picture prompt (real photo, no text):**\n```text\n{gemini}\n```\n"
-        f"**Ideogram full poster prompt:**\n```text\n{ideogram}\n```"
-    )
-    return [card[:1950], prompts[:1950]], design_code
+    summary = clean_text(story.summary)
+    if len(summary) > 520:
+        summary = summary[:517].rsplit(" ", 1)[0] + "..."
+    label = CATEGORY_LABELS.get(story.category, story.category.replace("_", " ").upper())
+    date_text = extract_date_text(story)
+    lines = [
+        f"📰 **WLG NEWS | SCORE {story.score}/100 | {label}**",
+        f"**Story:** {story.title}",
+        f"**What happened:** {summary or 'Open the source link for the details.'}",
+        f"**Why it will pop:** {why}",
+        f"**Trust:** {story.risk}",
+    ]
+    if story.evidence:
+        lines.append(f"**Evidence:** {story.evidence}")
+    if story.corroboration:
+        lines.append(f"**Backed by:** {story.source} + {', '.join(story.corroboration[:4])}")
+    else:
+        lines.append("**Backed by:** single source so far")
+    if story.subject:
+        lines.append(f"**Subject:** {story.subject}")
+    if date_text:
+        lines.append(f"**Date mentioned:** {date_text}")
+    lines.append(f"**Source:** {story.source} ({story.tier})")
+    lines.append(f"**Link:** <{story.url}>")
+    lines.append("")
+    lines.append("👉 **Next step:** forward this card to Meta AI and say **cook this**. "
+                 "It will verify the story, then make the headline, caption, poster set, "
+                 "Gemini prompt and Ideogram prompt.")
+    return ["\n".join(lines)[:1950]]
 
 
 def send_discord(messages, webhook, dry_run):
@@ -742,9 +667,11 @@ def send_discord(messages, webhook, dry_run):
         if dry_run:
             print("\n--- DISCORD MESSAGE (dry run) ---\n" + message)
             continue
-        payload = json.dumps({"content": message, "flags": 4, "allowed_mentions": {"parse": []}}).encode("utf-8")
+        payload = json.dumps({"content": message, "flags": 4,
+                              "allowed_mentions": {"parse": []}}).encode("utf-8")
         for attempt in range(3):
-            req = urllib.request.Request(webhook, data=payload, headers={"Content-Type": "application/json", "User-Agent": USER_AGENT})
+            req = urllib.request.Request(webhook, data=payload, headers={
+                "Content-Type": "application/json", "User-Agent": USER_AGENT})
             try:
                 with urllib.request.urlopen(req, timeout=20) as resp:
                     print(f"[discord] sent, status {resp.status}")
@@ -805,23 +732,25 @@ def igdb_upcoming():
 def maybe_send_digest(state, webhook, dry_run, force_test):
     now = datetime.now(timezone.utc)
     today = now.strftime("%Y-%m-%d")
-    # 05:07 UTC = 08:07 Nairobi. First run after that sends the daily launch watch.
+    # 05:07 UTC = 08:07 Nairobi. First run after that sends the daily watchlist.
     if force_test or state.get("last_digest") == today or now.hour < 5:
         return
-    launches = state.get("launches", [])[-10:]
+    watch = state.get("watchlist", [])[-12:]
     igdb_lines = igdb_upcoming()
-    if not launches and not igdb_lines:
+    if not watch and not igdb_lines:
         state["last_digest"] = today
         return
-    lines = ["📅 **WLG LAUNCH WATCH**"]
+    lines = ["📅 **WLG WATCHLIST**"]
     if igdb_lines:
         lines.append("**Launching in the next 7 days:**")
         lines.extend(igdb_lines)
-    if launches:
-        lines.append("**Launch and date stories the scout found:**")
-        for item in launches:
-            lines.append(f"• **{item.get('date_text', 'date in source')}** {item.get('title', '')} ({item.get('source', '')})")
-    lines.append("Pick the big one, forward it to me and we cook the poster properly.")
+    if watch:
+        lines.append("**Dates, awards and competitions the scout found:**")
+        for item in watch:
+            label = CATEGORY_LABELS.get(item.get("category", ""), "NEWS")
+            date_text = item.get("date_text") or "date in source"
+            lines.append(f"• **{label} | {date_text}** {item.get('title', '')} ({item.get('source', '')})")
+    lines.append("Pick the big one, forward it to Meta AI and say cook this.")
     send_discord(["\n".join(lines)[:1950]], webhook, dry_run)
     if not dry_run:
         state["last_digest"] = today
@@ -832,14 +761,31 @@ def sample_story():
         title="Kai Cenat calls out xQc live after stream drama explodes",
         url="https://www.dexerto.com/",
         summary="Kai Cenat called out xQc during a livestream and chat picked sides immediately.",
-        source="Dexerto",
-        published=datetime.now(timezone.utc),
-        score=92,
-        category="streamer_drama",
-        subject="Kai Cenat",
+        source="Dexerto", published=datetime.now(timezone.utc),
+        score=92, category="streamer_drama", subject="Kai Cenat",
         reasons=["drama", "people will pick sides", "fresh"],
-        risk="REPORTED - check source link",
+        risk="REPORTED", tier="TIER 1",
     )
+
+
+def pick_diverse(candidates, limit):
+    """Top stories, but not three copies of the same category and subject."""
+    chosen = []
+    for story in candidates:
+        if len(chosen) >= limit:
+            break
+        clash = any(c.category == story.category and c.subject == story.subject
+                    and story.subject for c in chosen)
+        if clash and story.score < 92:
+            continue
+        chosen.append(story)
+    if len(chosen) < limit:
+        for story in candidates:
+            if story not in chosen:
+                chosen.append(story)
+            if len(chosen) >= limit:
+                break
+    return chosen[:limit]
 
 
 def main():
@@ -853,7 +799,8 @@ def main():
     webhook = (os.getenv("DISCORD_WEBHOOK_POSTERS") or os.getenv("DISCORD_WEBHOOK_URL")
                or os.getenv("DISCORD_WEBHOOK") or "").strip()
 
-    print(f"WLG Scout v2.1 | dry_run={dry_run} force_test={force_test} min_score={MIN_SCORE}")
+    print(f"WLG Scout v4 NEWS ONLY | dry_run={dry_run} force_test={force_test} "
+          f"min_score={MIN_SCORE} sources={len(SOURCES)}")
     if not webhook and not dry_run:
         print("ERROR: DISCORD_WEBHOOK_POSTERS secret is missing.")
         return 2
@@ -862,49 +809,55 @@ def main():
     seen_ids = set(state.get("seen", []))
     seen_titles = list(state.get("seen_titles", []))
     now = datetime.now(timezone.utc)
-    source_meta = {name: (weight, bias) for name, _url, weight, bias in SOURCES}
+    source_meta = {name: (weight, bias, tier) for name, _url, weight, bias, tier in SOURCES}
+    source_meta["Epic Games"] = (13, "free_game", "OFFICIAL")
 
     raw = fetch_sources() + fetch_epic_free_games()
-    candidates = []
+    scored = []
     for story in raw:
-        weight, bias = source_meta.get(story.source, (10, "big_news"))
-        score_story(story, weight, bias, now)
-        if story.category in {"launch", "delay"} and story.score >= 55:
+        weight, bias, tier = source_meta.get(story.source, (8, "big_news", "TIER 2"))
+        score_story(story, weight, bias, tier, now)
+        if story.category in {"launch", "delay", "new_game", "awards",
+                              "competition", "ranking"} and story.score >= 58:
             entry = {"title": story.title, "url": story.url, "source": story.source,
-                     "date_text": extract_date_text(story), "found_at": now.isoformat()}
-            if entry["title"] not in [x.get("title") for x in state.get("launches", [])]:
-                state.setdefault("launches", []).append(entry)
+                     "category": story.category,
+                     "date_text": extract_date_text(story),
+                     "found_at": now.isoformat()}
+            if entry["title"] not in [x.get("title") for x in state.get("watchlist", [])]:
+                state.setdefault("watchlist", []).append(entry)
         if story.score <= 0:
             continue
         if not force_test and story.sid in seen_ids:
             continue
-        if not force_test and any(similar_title(story.title_key, old) for old in seen_titles):
-            continue
-        if any(similar_title(story.title_key, c.title_key) for c in candidates):
-            continue
-        candidates.append(story)
+        scored.append(story)
 
+    candidates = cluster_and_verify(scored)
+    if not force_test:
+        candidates = [s for s in candidates
+                      if not any(same_story(s, Story(title=t, url="", summary="",
+                                                     source="", published=now,
+                                                     subject=s.subject))
+                                 for t in seen_titles[-200:])]
     candidates.sort(key=lambda s: (s.score, s.published), reverse=True)
-    print(f"[scout] {len(raw)} raw, {len(candidates)} interesting candidates")
-    for story in candidates[:10]:
-        print(f"  {story.score:3d} [{story.source}] {story.title}")
+    print(f"[scout] {len(raw)} raw, {len(candidates)} stories after dedupe and rumour gate")
+    for story in candidates[:12]:
+        print(f"  {story.score:3d} [{story.category}] [{story.source}] {story.title}")
 
     if force_test:
         chosen = [candidates[0]] if candidates else [sample_story()]
-        print("[scout] force test: sending best current story card")
+        print("[scout] force test: sending best current news card")
     else:
-        chosen = [s for s in candidates if s.score >= MIN_SCORE][:MAX_PER_RUN]
+        eligible = [s for s in candidates if s.score >= MIN_SCORE]
+        chosen = pick_diverse(eligible, MAX_PER_RUN)
 
     if not chosen:
-        print("[scout] nothing interesting enough this run. Boring bin wins today.")
+        print("[scout] nothing legit and interesting enough this run.")
     for story in chosen:
-        messages, design_code = story_messages(story, state)
-        send_discord(messages, webhook, dry_run)
+        send_discord(story_messages(story), webhook, dry_run)
         if not dry_run and not force_test:
             state.setdefault("seen", []).append(story.sid)
-            state.setdefault("seen_titles", []).append(story.title_key)
-        state["last_design"] = design_code
-        print(f"[scout] sent card: {story.title} | design {design_code}")
+            state.setdefault("seen_titles", []).append(story.title)
+        print(f"[scout] sent news card: {story.title}")
 
     maybe_send_digest(state, webhook, dry_run, force_test)
     if not dry_run:
