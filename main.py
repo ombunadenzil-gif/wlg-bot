@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """
-Whole Lotta Gaming HQ bot v1.2.
+Whole Lotta Gaming HQ bot v2.0.
 
 What it does:
 - Checks gaming news RSS feeds on a schedule (GitHub Actions).
 - Scores stories and picks only the strongest ones.
 - Uses the exact owner-supplied WLG logo from assets/logo.png.
-- Finds a legit CC0/public-domain or stock picture when possible.
-- Makes a WLG poster around that picture, or an original template fallback.
+- Finds a legit picture: Pixabay first, then Wikimedia, then Openverse.
+- Makes a WLG poster around that picture, or a typography-hero poster.
+- FORCE_TEST=1 (or --force-test) sends ONE top story to Discord now,
+  ignoring seen/score, without touching seen.json. For testing only.
 - Writes a caption in the WLG style for that category.
 - Sends poster + caption to a private Discord channel via webhook.
 - Sends one original meme per day and occasional clip alerts to review.
@@ -122,57 +124,6 @@ CATEGORY_TAG = {
     "meme": "#GamingMemes",
 }
 
-
-# Picture mode: search terms for legit images. The bot only auto-uses
-# CC0/public-domain images from Openverse, plus Pexels stock if a free
-# PEXELS_API_KEY secret is added. It never scrapes news article photos.
-TOPIC_IMAGE_QUERIES = {
-    "switch 2": ("Nintendo Switch console gaming", ("nintendo", "switch")),
-    "grand theft auto": ("Grand Theft Auto game city", ("grand theft auto", "gta")),
-    "gta": ("Grand Theft Auto game city", ("grand theft auto", "gta")),
-    "fortnite": ("Fortnite game", ("fortnite",)),
-    "minecraft": ("Minecraft game blocks", ("minecraft",)),
-    "roblox": ("Roblox game", ("roblox",)),
-    "call of duty": ("Call of Duty game", ("call of duty", "warzone")),
-    "warzone": ("Call of Duty Warzone game", ("call of duty", "warzone")),
-    "apex legends": ("Apex Legends game", ("apex legends",)),
-    "rocket league": ("Rocket League game", ("rocket league",)),
-    "playstation": ("PlayStation controller gaming", ("playstation", "ps5", "ps4")),
-    "ps5": ("PlayStation 5 controller gaming", ("playstation", "ps5")),
-    "xbox": ("Xbox controller gaming", ("xbox",)),
-    "nintendo": ("Nintendo Switch console gaming", ("nintendo", "switch")),
-    "steam": ("Steam Deck gaming", ("steam deck", "steam")),
-    "ea fc": ("football video game controller", ("fifa", "football", "soccer")),
-    "fifa": ("football video game controller", ("fifa", "football", "soccer")),
-    "valorant": ("Valorant game esports", ("valorant",)),
-    "streamer": ("streamer gaming setup microphone", ("streamer", "streaming", "twitch")),
-    "twitch": ("streamer gaming setup microphone", ("streamer", "streaming", "twitch")),
-}
-
-CATEGORY_IMAGE_QUERIES = {
-    "breaking": "video game controller neon",
-    "rumour": "gaming controller dark neon",
-    "leak": "gaming controller dark neon",
-    "launch": "gaming setup neon controller",
-    "update": "video game controller neon",
-    "delay": "gaming controller dark",
-    "drama": "streamer gaming setup microphone",
-    "esports": "esports arena gaming",
-    "competition": "esports trophy gaming arena",
-    "free_game": "gaming setup neon controller",
-}
-
-GENERIC_IMAGE_TERMS = (
-    "gaming", "game", "controller", "esports", "streamer", "streaming",
-    "console", "playstation", "xbox", "nintendo", "pc", "setup", "arena",
-    "trophy", "microphone", "football", "soccer",
-)
-
-BANNED_IMAGE_WORDS = {
-    "logo", "icon", "avatar", "tattoo", "toy", "figurine", "merchandise",
-    "t-shirt", "shirt", "poster", "wallpaper", "screenshot", "cover art",
-    "box art", "key art", "cosplay", "selfie", "meme",
-}
 
 QUESTIONS = {
     "breaking": [
@@ -402,35 +353,41 @@ def fetch_stories():
 # Headlines and captions
 # ---------------------------------------------------------------------------
 
-def make_headline(title):
-    text = re.sub(r"\[[^\]]+\]", "", title)
+def make_headline(title, limit=92):
+    """Clean headline: cut at a clause, never chop mid-thought at word 11."""
+    text = re.sub(r"\[[^\]]+\]", "", clean_text(title))
     text = text.split(" | ")[0].strip(" -–—")
-    words = text.split()
-    if len(words) > 11 and ":" in text:
-        parts = [p.strip() for p in text.split(":") if len(p.split()) >= 5]
-        if parts:
-            text = max(parts, key=lambda p: len(p.split()))
-            words = text.split()
-    if len(words) > 11:
-        text = " ".join(words[:11])
-    return text.upper().strip(" .")
+    if len(text) <= limit:
+        return text.upper().strip(" .")
+    for sep in [", but ", " but ", ", and ", ": ", " - ", " – ", ", "]:
+        if sep in text[:limit]:
+            text = text[:text.rindex(sep, 0, limit)]
+            break
+    else:
+        text = text[:limit].rsplit(" ", 1)[0]
+    text = re.sub(r"\b(a|an|the|but|and|to|of|in|on|for)$", "", text.strip(), flags=re.I)
+    return text.strip(" ,").upper()
 
 
 def make_subheadline(story):
+    """First COMPLETE sentence only. No sentence = short category line.
+    A chopped summary looks broken, so we never print one."""
+    if story.get("subheadline"):
+        return story["subheadline"]
     summary = clean_text(story.get("summary", ""))
-    if summary:
-        first = re.split(r"(?<=[.!?])\s+", summary)[0]
-        if 25 <= len(first) <= 110:
-            return first
-        return truncate(first, 95)
+    match = re.match(r"^([^.!?]{30,}?[.!?])(\s|$)", summary)
+    if match and len(match.group(1)) <= 125:
+        return match.group(1)
     defaults = {
         "rumour": "Not confirmed yet",
         "leak": "The developer has not confirmed it",
         "free_game": "Claim it before it expires",
         "delay": "Fans have to wait even longer",
         "drama": "Chat is completely divided",
+        "meme": "Tag someone who does this every game",
     }
-    return defaults.get(story["category"], "Full story in the caption")
+    return defaults.get(story.get("category"), "Full story in the caption")
+
 
 
 def hashtags_for(story):
@@ -513,221 +470,203 @@ def make_caption(story):
     return "\n".join(lines)
 
 
-
 # ---------------------------------------------------------------------------
-# Legit picture finder
+# Legit picture finder + poster engine (built in, no extra file needed)
+# Chain: 1 Pixabay (PIXABAY_API_KEY)  2 Wikimedia CC  3 Openverse CC0
+#        4 Typography hero. Never scrapes news article photos.
+# Pixabay/Wikimedia have no GTA/Fortnite screenshots, so search the VIBE.
 # ---------------------------------------------------------------------------
 
-def image_queries_for(story):
-    """Return search plans: specific topic first, generic gaming second."""
-    text = f"{story.get('title', '')} {story.get('summary', '')}".lower()
-    plans = []
-    for keyword in sorted(TOPIC_IMAGE_QUERIES, key=len, reverse=True):
-        if keyword in text:
-            query, must_terms = TOPIC_IMAGE_QUERIES[keyword]
-            plans.append({"query": query, "specific": True, "must_terms": must_terms})
-            break
-    generic = CATEGORY_IMAGE_QUERIES.get(story.get("category"), "video game controller neon")
-    plans.append({"query": generic, "specific": False, "must_terms": GENERIC_IMAGE_TERMS})
-    return plans
+UA = {"User-Agent": "WLGBot/2.0 (wholelottagaminghq; contact via GitHub)"}
+PURPLE, GREEN, WHITE = (168, 85, 247), (57, 255, 20), (255, 255, 255)
+BG = (10, 6, 24)
+
+VIBE_QUERIES = [
+    (r"gta|grand theft|rockstar|leonida|vice city", "miami night neon street palm trees"),
+    (r"fortnite|battle royale|apex|valorant", "gaming neon esports arena"),
+    (r"playstation|ps5|ps6|dualsense", "game controller dark neon"),
+    (r"xbox", "game controller green neon dark"),
+    (r"nintendo|switch|mario|zelda|pokemon|pokémon", "retro gaming colorful console"),
+    (r"minecraft|roblox", "blocky voxel landscape sunset"),
+    (r"call of duty|\bcod\b|warzone|battlefield", "soldier silhouette sunset"),
+    (r"steam|pc gaming|gpu|graphics card", "gaming pc setup rgb lights"),
+    (r"esports|tournament|championship|grand final", "esports arena crowd lights"),
+    (r"horror|resident evil|silent hill", "dark foggy street night"),
+    (r"racing|forza|gran turismo|\bf1\b", "sports car night city neon"),
+    (r"ea fc|fifa|football|soccer", "football stadium night lights"),
+    (r"streamer|twitch|youtube", "streamer gaming setup microphone neon"),
+    (r"free game|free to claim|epic games", "gaming setup neon controller"),
+]
+GENERIC_QUERY = "gaming controller neon dark"
 
 
-def _candidate_text(candidate):
-    return " ".join(str(candidate.get(key, "")) for key in
-                    ("title", "alt", "tags_text", "creator")).lower()
+def vibe_query(story):
+    text = f"{story.get('title','')} {story.get('summary','')}".lower()
+    for pattern, query in VIBE_QUERIES:
+        if re.search(pattern, text):
+            return query
+    return GENERIC_QUERY
 
 
-def _score_image_candidate(candidate, plan):
-    text = _candidate_text(candidate)
-    if any(word in text for word in BANNED_IMAGE_WORDS):
-        return -999
-    must_terms = plan.get("must_terms") or ()
-    if must_terms and not any(term in text for term in must_terms):
-        return -999
-    width = int(candidate.get("width") or 0)
-    height = int(candidate.get("height") or 0)
-    if width and height:
-        if width < 800 or height < 500:
-            return -999
-        ratio = width / height
-        if ratio < 0.5 or ratio > 2.4:
-            return -999
-        score = min(width, 2400) / 100 + min(height, 1800) / 150
-        score += 12 if 0.7 <= ratio <= 1.6 else 4
-    else:
-        score = 8
-    for term in must_terms:
-        if term in text:
-            score += 18 if plan.get("specific") else 8
-            break
-    if candidate.get("provider") == "Pexels":
-        score += 15
-    return score
+def _rotate(items, seed):
+    """Start at a story-dependent offset so every poster is not photo #1."""
+    if not items:
+        return items
+    start = int(hashlib.sha256(seed.encode()).hexdigest()[:8], 16) % len(items)
+    return items[start:] + items[:start]
 
 
-def search_openverse_images(plan):
-    """CC0 and public-domain images only. No API key needed."""
-    try:
-        response = requests.get(
-            "https://api.openverse.org/v1/images/",
-            params={
-                "q": plan["query"],
-                "license": "cc0,pdm",
-                "page_size": 20,
-                "mature": "false",
-                "filter_dead": "true",
-            },
-            headers={"User-Agent": "WLG-Bot/1.1 (Whole Lotta Gaming HQ)"},
-            timeout=15,
-        )
-        if response.status_code != 200:
-            print(f"Openverse search failed: {response.status_code}")
-            return []
-        results = response.json().get("results", [])
-    except Exception as error:
-        print(f"Openverse search error: {error}")
+def search_pixabay(query, story):
+    key = os.getenv("PIXABAY_API_KEY", "").strip()
+    if not key:
+        print("PIXABAY: no PIXABAY_API_KEY in environment, skipping. "
+              "Check the secret AND the workflow env line.")
         return []
+    try:
+        r = requests.get("https://pixabay.com/api/", timeout=20, headers=UA, params={
+            "key": key, "q": query[:100], "image_type": "photo",
+            "orientation": "horizontal", "per_page": 20,
+            "min_width": 1280, "safesearch": "true"})
+        print(f"PIXABAY query={query!r} status={r.status_code}")
+        if r.status_code != 200:
+            print("PIXABAY error body:", r.text[:200])
+            return []
+        hits = [h for h in r.json().get("hits", [])
+                if h.get("imageWidth", 0) >= 1280 and h.get("largeImageURL")]
+        print(f"PIXABAY hits usable: {len(hits)}")
+    except Exception as error:
+        print(f"PIXABAY error: {error}")
+        return []
+    candidates = [{
+        "url": h["largeImageURL"], "page_url": h.get("pageURL", ""),
+        "title": h.get("tags", "Pixabay photo"), "creator": h.get("user", "Pixabay"),
+        "license": "Pixabay Content License",
+        "license_url": "https://pixabay.com/service/license-summary/",
+        "provider": "Pixabay", "query": query,
+        "width": h.get("imageWidth"), "height": h.get("imageHeight"),
+    } for h in hits]
+    return _rotate(candidates, story.get("id", query))[:6]
 
-    candidates = []
+
+def search_wikimedia(query, story):
+    try:
+        r = requests.get("https://commons.wikimedia.org/w/api.php", timeout=20,
+                         headers=UA, params={
+            "action": "query", "format": "json", "formatversion": 2,
+            "generator": "search", "gsrnamespace": 6, "gsrlimit": 15,
+            "gsrsearch": f"{query} filetype:bitmap",
+            "prop": "imageinfo", "iiprop": "url|extmetadata|size",
+            "iiurlwidth": 1600})
+        print(f"WIKIMEDIA query={query!r} status={r.status_code}")
+        if r.status_code != 200:
+            return []
+        pages = r.json().get("query", {}).get("pages", [])
+    except Exception as error:
+        print(f"WIKIMEDIA error: {error}")
+        return []
+    ok = ("cc0", "public domain", "cc by", "cc-by")
+    out = []
+    for page in pages:
+        if re.search(r"logo|icon|map|diagram|svg|poster|cover", page.get("title", ""), re.I):
+            continue
+        info = (page.get("imageinfo") or [{}])[0]
+        meta = info.get("extmetadata", {})
+        lic = meta.get("LicenseShortName", {}).get("value", "")
+        if info.get("width", 0) < 1200 or not any(x in lic.lower() for x in ok):
+            continue
+        artist = clean_text(meta.get("Artist", {}).get("value", "Wikimedia Commons"))[:40]
+        out.append({
+            "url": info.get("thumburl") or info.get("url", ""),
+            "page_url": info.get("descriptionurl", ""),
+            "title": page.get("title", "Wikimedia image"), "creator": artist,
+            "license": lic, "license_url": meta.get("LicenseUrl", {}).get("value", ""),
+            "provider": "Wikimedia Commons", "query": query,
+            "width": info.get("width"), "height": info.get("height"),
+        })
+    print(f"WIKIMEDIA hits usable: {len(out)}")
+    return _rotate(out, story.get("id", query))[:4]
+
+
+def search_openverse(query, story):
+    try:
+        r = requests.get("https://api.openverse.org/v1/images/", timeout=15,
+                         headers=UA, params={
+            "q": query, "license": "cc0,pdm", "page_size": 20,
+            "mature": "false", "filter_dead": "true"})
+        print(f"OPENVERSE query={query!r} status={r.status_code}")
+        if r.status_code != 200:
+            return []
+        results = r.json().get("results", [])
+    except Exception as error:
+        print(f"OPENVERSE error: {error}")
+        return []
+    out = []
     for result in results:
-        licence = str(result.get("license") or "").lower()
-        if licence not in {"cc0", "pdm"}:
-            continue
+        lic = str(result.get("license") or "").lower()
         url = result.get("url") or ""
-        if not url.startswith("http"):
+        if lic not in {"cc0", "pdm"} or not url.startswith("http"):
             continue
-        tags = result.get("tags") or []
-        tag_names = []
-        for tag in tags:
-            tag_names.append(tag.get("name", "") if isinstance(tag, dict) else str(tag))
-        candidate = {
-            "url": url,
-            "page_url": result.get("foreign_landing_url") or "",
+        if (result.get("width") or 0) < 1000:
+            continue
+        out.append({
+            "url": url, "page_url": result.get("foreign_landing_url") or "",
             "title": result.get("title") or "Untitled image",
             "creator": result.get("creator") or "Unknown creator",
-            "license": "CC0" if licence == "cc0" else "Public Domain Mark",
+            "license": "CC0" if lic == "cc0" else "Public Domain Mark",
             "license_url": result.get("license_url") or "",
-            "provider": f"Openverse/{result.get('provider') or result.get('source') or 'source'}",
-            "query": plan["query"],
-            "width": result.get("width"),
+            "provider": f"Openverse/{result.get('provider') or 'source'}",
+            "query": query, "width": result.get("width"),
             "height": result.get("height"),
-            "tags_text": " ".join(tag_names),
-            "alt": "",
-        }
-        candidate["score"] = _score_image_candidate(candidate, plan)
-        if candidate["score"] > 0:
-            candidates.append(candidate)
-    return sorted(candidates, key=lambda item: item["score"], reverse=True)[:5]
-
-
-def search_pexels_images(plan):
-    """Optional free stock photos. Needs PEXELS_API_KEY secret."""
-    api_key = os.getenv("PEXELS_API_KEY", "").strip()
-    if not api_key:
-        return []
-    try:
-        response = requests.get(
-            "https://api.pexels.com/v1/search",
-            params={
-                "query": plan["query"],
-                "per_page": 15,
-                "orientation": "portrait",
-                "size": "large",
-            },
-            headers={"Authorization": api_key},
-            timeout=15,
-        )
-        if response.status_code != 200:
-            print(f"Pexels search failed: {response.status_code}")
-            return []
-        photos = response.json().get("photos", [])
-    except Exception as error:
-        print(f"Pexels search error: {error}")
-        return []
-
-    candidates = []
-    for photo in photos:
-        src = photo.get("src") or {}
-        url = src.get("large2x") or src.get("portrait") or src.get("large") or ""
-        if not url:
-            continue
-        candidate = {
-            "url": url,
-            "page_url": photo.get("url") or "",
-            "title": photo.get("alt") or "Pexels gaming photo",
-            "creator": photo.get("photographer") or "Pexels photographer",
-            "license": "Pexels License",
-            "license_url": "https://www.pexels.com/license/",
-            "provider": "Pexels",
-            "query": plan["query"],
-            "width": photo.get("width"),
-            "height": photo.get("height"),
-            "tags_text": "",
-            "alt": photo.get("alt") or "",
-        }
-        candidate["score"] = _score_image_candidate(candidate, plan)
-        if candidate["score"] > 0:
-            candidates.append(candidate)
-    return sorted(candidates, key=lambda item: item["score"], reverse=True)[:5]
+        })
+    print(f"OPENVERSE hits usable: {len(out)}")
+    return _rotate(out, story.get("id", query))[:4]
 
 
 def download_candidate_image(candidate, story):
     try:
-        response = requests.get(
-            candidate["url"],
-            headers={"User-Agent": "WLG-Bot/1.1 (Whole Lotta Gaming HQ)"},
-            timeout=20,
-        )
-        if response.status_code != 200 or len(response.content) > 10_000_000:
+        r = requests.get(candidate["url"], headers=UA, timeout=25)
+        if r.status_code != 200 or len(r.content) > 12_000_000:
+            print(f"IMAGE download failed status={r.status_code}")
             return None
-        image = Image.open(io.BytesIO(response.content))
+        image = Image.open(io.BytesIO(r.content))
         image.verify()
-        image = Image.open(io.BytesIO(response.content)).convert("RGB")
-        if image.width < 700 or image.height < 500:
+        image = Image.open(io.BytesIO(r.content)).convert("RGB")
+        if image.width < 900 or image.height < 550:
+            print(f"IMAGE too small {image.width}x{image.height}")
             return None
         IMAGE_CACHE_DIR.mkdir(parents=True, exist_ok=True)
         path = IMAGE_CACHE_DIR / f"{story['id']}.jpg"
         image.save(path, "JPEG", quality=90)
         return path
     except Exception as error:
-        print(f"Image download failed: {error}")
+        print(f"IMAGE download error: {error}")
         return None
 
 
 def find_legit_image(story):
-    """Attach a legit picture to the story, or leave template fallback."""
+    """Pixabay -> Wikimedia -> Openverse, vibe query then generic query."""
     if os.getenv("IMAGE_MODE", "auto").lower() in {"off", "no", "false", "0"}:
+        print("IMAGE_MODE=off, typography poster.")
         return None
     if story.get("category") == "meme":
         return None
-    plans = image_queries_for(story)
-    attempts = 0
-    for plan in plans:
-        if plan["specific"]:
-            candidate_groups = [search_openverse_images(plan)]
-        else:
-            # Generic stock usually looks cleaner than random CC0 results.
-            candidate_groups = [search_pexels_images(plan), search_openverse_images(plan)]
-        for candidates in candidate_groups:
-            for candidate in candidates:
-                attempts += 1
-                if attempts > 8:
-                    return None
+    queries = list(dict.fromkeys([vibe_query(story), GENERIC_QUERY]))
+    for query in queries:
+        for search in (search_pixabay, search_wikimedia, search_openverse):
+            for candidate in search(query, story):
                 path = download_candidate_image(candidate, story)
                 if path:
                     candidate["path"] = str(path)
                     story["image"] = candidate
                     story["image_path"] = str(path)
-                    print(f"Picture found: {candidate['provider']} | "
-                          f"{candidate['license']} | {candidate['title']}")
+                    print(f"IMAGE OK {candidate['provider']} | {candidate['license']} "
+                          f"| {candidate['creator']} | query={query!r}")
                     return candidate
-    print("No legit picture found, using WLG template fallback.")
+    print("IMAGE: none found anywhere, using typography hero (no empty ring).")
     return None
 
 
-# ---------------------------------------------------------------------------
-# Poster maker (legit picture if found, original template fallback)
-# ---------------------------------------------------------------------------
+# --- fonts -----------------------------------------------------------------
 
 def ensure_anton():
     path = FONT_DIR / "Anton-Regular.ttf"
@@ -735,47 +674,51 @@ def ensure_anton():
         return path if path.exists() else None
     try:
         FONT_DIR.mkdir(exist_ok=True)
-        url = "https://github.com/google/fonts/raw/main/ofl/anton/Anton-Regular.ttf"
-        response = requests.get(url, timeout=10)
-        if response.ok and len(response.content) > 10000:
-            path.write_bytes(response.content)
+        r = requests.get(
+            "https://github.com/google/fonts/raw/main/ofl/anton/Anton-Regular.ttf",
+            timeout=10)
+        if r.ok and len(r.content) > 10000:
+            path.write_bytes(r.content)
             return path
     except Exception:
         pass
     return None
 
 
-def find_system_font(filenames):
-    roots = [Path("/usr/share/fonts"), Path("/usr/local/share/fonts")]
-    for filename in filenames:
-        for root in roots:
-            if not root.exists():
-                continue
-            direct = list(root.rglob(filename))
-            if direct:
-                return str(direct[0])
-    return None
-
+_FONT_CACHE = {}
 
 def get_font(size, bold=True, italic=False):
+    key = (size, bold, italic)
+    if key in _FONT_CACHE:
+        return _FONT_CACHE[key]
     anton = ensure_anton()
     if bold and not italic and anton:
-        return ImageFont.truetype(str(anton), size)
+        font = ImageFont.truetype(str(anton), size)
+        _FONT_CACHE[key] = font
+        return font
     if bold and italic:
-        filenames = ["DejaVuSansCondensed-BoldOblique.ttf", "DejaVuSans-BoldOblique.ttf",
-                     "LiberationSans-BoldItalic.ttf"]
+        names = ["LiberationSans-BoldItalic.ttf", "DejaVuSansCondensed-BoldOblique.ttf",
+                 "DejaVuSans-BoldOblique.ttf"]
     elif italic:
-        filenames = ["DejaVuSans-Oblique.ttf", "LiberationSans-Italic.ttf",
-                     "DejaVuSansCondensed-Oblique.ttf"]
+        names = ["LiberationSans-Italic.ttf", "DejaVuSans-Oblique.ttf"]
     elif bold:
-        filenames = ["DejaVuSansCondensed-Bold.ttf", "DejaVuSans-Bold.ttf",
-                     "LiberationSans-Bold.ttf"]
+        names = ["LiberationSans-Bold.ttf", "DejaVuSansCondensed-Bold.ttf",
+                 "DejaVuSans-Bold.ttf"]
     else:
-        filenames = ["DejaVuSans.ttf", "LiberationSans-Regular.ttf"]
-    found = find_system_font(filenames)
-    if found:
-        return ImageFont.truetype(found, size)
-    return ImageFont.load_default()
+        names = ["LiberationSans-Regular.ttf", "DejaVuSans.ttf"]
+    font = None
+    for root in (Path("/usr/share/fonts"), Path("/usr/local/share/fonts")):
+        if font or not root.exists():
+            continue
+        for name in names:
+            found = list(root.rglob(name))
+            if found:
+                font = ImageFont.truetype(str(found[0]), size)
+                break
+    if font is None:
+        font = ImageFont.load_default()
+    _FONT_CACHE[key] = font
+    return font
 
 
 def wrap_words(draw, text, font, max_width):
@@ -792,201 +735,193 @@ def wrap_words(draw, text, font, max_width):
     return lines
 
 
+def fit_text(draw, text, max_width, max_lines, start, floor, italic=True):
+    size = start
+    while size > floor:
+        font = get_font(size, bold=True, italic=italic)
+        lines = wrap_words(draw, text, font, max_width)
+        if len(lines) <= max_lines:
+            return font, lines, size
+        size -= 4
+    font = get_font(floor, bold=True, italic=italic)
+    return font, wrap_words(draw, text, font, max_width)[:max_lines], floor
+
+
 def word_colour(word, index):
     clean = re.sub(r"[^A-Z0-9$]", "", word.upper())
     if clean in GREEN_WORDS or clean.isdigit():
-        return (74, 255, 42)
-    if clean in PURPLE_WORDS or index < 2:
+        return GREEN
+    if clean in PURPLE_WORDS:
         return (190, 82, 255)
-    return (255, 255, 255)
+    return WHITE
 
 
-
-def paste_logo(image, box, opacity=255):
-    """Paste the exact owner-supplied WLG logo. Never redraw it."""
+def paste_logo(image, x, y, max_size, opacity=255):
+    """Exact owner logo, aspect preserved, never redrawn, never stretched."""
     if not LOGO_PATH.exists():
+        print(f"LOGO missing at {LOGO_PATH}")
         return False
     try:
         logo = Image.open(LOGO_PATH).convert("RGBA")
-        size = (box[2] - box[0], box[3] - box[1])
-        logo = logo.resize(size, Image.LANCZOS)
+        logo.thumbnail((max_size, max_size), Image.LANCZOS)
         if opacity < 255:
-            alpha = logo.getchannel("A").point(lambda value: int(value * opacity / 255))
+            alpha = logo.getchannel("A").point(lambda v: int(v * opacity / 255))
             logo.putalpha(alpha)
-        image.alpha_composite(logo, (box[0], box[1]))
+        image.alpha_composite(logo, (x, y))
         return True
     except Exception as error:
-        print(f"Exact logo could not be loaded: {error}")
+        print(f"LOGO could not load: {error}")
         return False
+
+
+def hero_word(story):
+    text = story.get("title", "")
+    match = re.search(
+        r"gta\s*6|grand theft auto|fortnite|minecraft|roblox|playstation|ps5|"
+        r"xbox|nintendo|switch\s*2|steam|warzone|call of duty|pokemon|zelda|"
+        r"valorant|apex legends|rocket league|ea fc", text, re.I)
+    if match:
+        return match.group(0).upper()
+    words = [w for w in re.findall(r"[A-Za-z0-9]+", make_headline(text)) if len(w) > 2]
+    if not words:
+        return "WLG"
+    return words[0].upper() if len(words[0]) >= 5 else " ".join(words[:2]).upper()
 
 
 def render_poster(story, output_path, image_path=None):
     width, height = 1080, 1350
     image_info = story.get("image") or {}
     image_path = image_path or story.get("image_path") or image_info.get("path")
-    has_image = bool(image_path and Path(image_path).exists())
-    image = None
-
-    if has_image:
+    photo = None
+    if image_path and Path(image_path).exists():
         try:
             photo = Image.open(image_path).convert("RGB")
-            photo = ImageOps.fit(photo, (width, height), method=Image.LANCZOS,
-                                 centering=(0.5, 0.42))
             photo = ImageEnhance.Color(photo).enhance(1.08)
             photo = ImageEnhance.Contrast(photo).enhance(1.05)
-            photo = ImageEnhance.Brightness(photo).enhance(0.94)
-            image = photo.convert("RGBA")
-        except Exception:
-            has_image = False
-            image = None
+        except Exception as error:
+            print(f"POSTER photo unreadable, typography instead: {error}")
+            photo = None
 
-    if image is None:
-        has_image = False
-        # Vertical dark gradient template.
-        gradient = Image.new("RGB", (1, height))
-        for y in range(height):
-            ratio = y / height
-            gradient.putpixel((0, y), (
-                int(5 + 18 * ratio),
-                int(3 + 5 * ratio),
-                int(16 + 28 * (1 - ratio)),
-            ))
-        image = gradient.resize((width, height)).convert("RGBA")
-        glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-        glow_draw = ImageDraw.Draw(glow)
-        glow_draw.ellipse((-330, -180, 430, 620), fill=(145, 35, 255, 105))
-        glow_draw.ellipse((650, 80, 1390, 820), fill=(35, 255, 70, 72))
-        glow_draw.ellipse((240, 980, 900, 1510), fill=(120, 30, 230, 58))
-        image.alpha_composite(glow.filter(ImageFilter.GaussianBlur(110)))
+    canvas = Image.new("RGBA", (width, height), BG + (255,))
+    # soft purple/green glow, both layouts
+    glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse((-360, 780, 420, 1440), fill=(145, 35, 255, 70))
+    gd.ellipse((700, 820, 1440, 1460), fill=(35, 255, 70, 48))
+    if photo is None:
+        gd.ellipse((-330, -180, 430, 620), fill=(145, 35, 255, 100))
+        gd.ellipse((650, 60, 1390, 800), fill=(35, 255, 70, 65))
+
+    if photo is not None:
+        photo_h = 740
+        fitted = ImageOps.fit(photo, (width, photo_h), method=Image.LANCZOS,
+                              centering=(0.5, 0.42))
+        canvas.paste(fitted, (0, 0))
+        fade = Image.new("L", (1, 300))
+        for i in range(300):
+            fade.putpixel((0, i), int(255 * i / 300))
+        canvas.paste(Image.new("RGB", (width, 300), BG),
+                     (0, photo_h - 300), fade.resize((width, 300)))
+        # light top shade so logo/pill stay readable on bright photos
+        shade = Image.new("L", (1, 240))
+        for i in range(240):
+            shade.putpixel((0, i), int(150 * (1 - i / 240)))
+        canvas.paste(Image.new("RGB", (width, 240), (0, 0, 0)),
+                     (0, 0), shade.resize((width, 240)))
+        text_y = photo_h - 64
     else:
-        # Dark shade: light at the top for the picture, strong at the
-        # bottom so the headline stays readable.
-        shade = Image.new("RGBA", (1, height))
-        for y in range(height):
-            if y < 260:
-                alpha = int(105 - (y / 260) * 60)
-            elif y < 560:
-                alpha = 45
-            elif y < 900:
-                alpha = int(45 + ((y - 560) / 340) * 185)
-            else:
-                alpha = int(230 + ((y - 900) / 450) * 25)
-            shade.putpixel((0, y), (2, 2, 10, alpha))
-        image.alpha_composite(shade.resize((width, height)))
-        glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-        glow_draw = ImageDraw.Draw(glow)
-        glow_draw.ellipse((-360, 760, 420, 1420), fill=(145, 35, 255, 70))
-        glow_draw.ellipse((700, 820, 1420, 1450), fill=(35, 255, 70, 48))
-        image.alpha_composite(glow.filter(ImageFilter.GaussianBlur(110)))
+        text_y = 742
 
-    draw = ImageDraw.Draw(image, "RGBA")
+    canvas.alpha_composite(glow.filter(ImageFilter.GaussianBlur(110)))
+    draw = ImageDraw.Draw(canvas, "RGBA")
 
-    if not has_image:
-        # Dot grid and watermark only on the template fallback.
+    if photo is None:
         for x in range(48, width, 72):
             for y in range(42, height, 72):
                 draw.ellipse((x, y, x + 3, y + 3), fill=(255, 255, 255, 13))
-        paste_logo(image, (285, 205, 795, 715), opacity=34)
-    for offset in range(0, 260, 34):
-        draw.line((820 + offset, 0, 1080, 260 - offset), fill=(74, 255, 42, 52), width=3)
+        paste_logo(canvas, 290, 190, 500, opacity=30)
+        draw = ImageDraw.Draw(canvas, "RGBA")
+        # Typography hero: the game itself is the art. No ring, no symbol.
+        # Memes skip the hero so the joke is not printed twice.
+        hero = "" if story.get("category") == "meme" else hero_word(story)
+        if hero:
+            font, lines, size = fit_text(draw, hero, width - 130, 2, 185, 88)
+            y = 300 if len(lines) == 1 else 250
+            for line in lines:
+                line_text = " ".join(line)
+                x = (width - draw.textlength(line_text, font=font)) / 2
+                draw.text((x + 5, y + 5), line_text, font=font, fill=(0, 0, 0, 200))
+                draw.text((x, y), line_text, font=font, fill=GREEN)
+                y += int(size * 1.04)
+            draw.line((width // 2 - 130, y + 26, width // 2 + 130, y + 26),
+                      fill=PURPLE, width=6)
+        else:
+            text_y = 380
 
-    # Exact WLG logo, top left, every poster. This is the supplied
-    # purple W, green L, purple G circular logo, not redrawn text.
-    if not paste_logo(image, (34, 26, 250, 242)):
-        logo_box = (52, 44, 244, 236)
-        draw.ellipse(logo_box, fill=(3, 3, 10, 235))
-        draw.arc(logo_box, start=90, end=270, fill=(190, 82, 255), width=7)
-        draw.arc(logo_box, start=270, end=90, fill=(74, 255, 42), width=7)
-        draw.text((148, 140), "WLG", font=get_font(66, bold=True), anchor="mm", fill=(255, 255, 255))
+    # exact logo top-left, category pill top-right (once)
+    paste_logo(canvas, 34, 26, 168)
+    draw = ImageDraw.Draw(canvas, "RGBA")
+    badge = CATEGORY_LABEL.get(story.get("category"), "NEWS")
+    badge_font = get_font(36, bold=True, italic=True)
+    badge_w = int(draw.textlength(badge, font=badge_font)) + 56
+    badge_box = (width - 44 - badge_w, 48, width - 44, 118)
+    badge_colour = GREEN if story.get("category") in {
+        "breaking", "launch", "free_game", "esports"} else PURPLE
+    draw.rounded_rectangle(badge_box, radius=35, fill=(0, 0, 0, 175),
+                           outline=badge_colour, width=4)
+    draw.text(((badge_box[0] + badge_box[2]) / 2, 83), badge,
+              font=badge_font, anchor="mm", fill=WHITE)
 
-    # Category badge, top right.
-    badge = CATEGORY_LABEL.get(story["category"], "NEWS")
-    badge_font = get_font(38, bold=True)
-    badge_width = int(draw.textlength(badge, font=badge_font)) + 58
-    badge_box = (width - 52 - badge_width, 62, width - 52, 132)
-    badge_colour = (74, 255, 42) if story["category"] in {"breaking", "launch", "free_game", "esports"} else (190, 82, 255)
-    draw.rounded_rectangle(badge_box, radius=24, fill=(0, 0, 0, 190), outline=badge_colour, width=4)
-    draw.text(((badge_box[0] + badge_box[2]) / 2, 97), badge, font=badge_font,
-              anchor="mm", fill=(255, 255, 255))
-
-    if not has_image:
-        # Centre symbol ring on the template fallback.
-        centre = (width // 2, 468)
-        ring_box = (centre[0] - 205, centre[1] - 205, centre[0] + 205, centre[1] + 205)
-        draw.ellipse(ring_box, fill=(0, 0, 0, 118))
-        draw.arc(ring_box, start=90, end=270, fill=(190, 82, 255), width=10)
-        draw.arc(ring_box, start=270, end=90, fill=(74, 255, 42), width=10)
-        for inset, colour in [(34, (88, 40, 140)), (68, (35, 110, 48))]:
-            inner = (ring_box[0] + inset, ring_box[1] + inset,
-                     ring_box[2] - inset, ring_box[3] - inset)
-            draw.arc(inner, start=90, end=270, fill=colour, width=4)
-            draw.arc(inner, start=270, end=90, fill=colour, width=4)
-        symbol = CATEGORY_SYMBOL.get(story["category"], "!")
-        symbol_size = 215 if len(symbol) <= 2 else 118
-        draw.text(centre, symbol, font=get_font(symbol_size, bold=True), anchor="mm",
-                  fill=(255, 255, 255))
-    else:
-        # Thin WLG accent lines over the picture, clear of the footer.
-        draw.line((28, 28, width - 28, 28), fill=(190, 82, 255), width=5)
-        draw.line((28, 28, 28, 700), fill=(190, 82, 255), width=5)
-        draw.line((width - 28, 28, width - 28, 700), fill=(74, 255, 42), width=5)
-
-    # Headline, auto-sized.
+    # headline
     headline = story.get("headline") or make_headline(story["title"])
-    chosen_font, chosen_lines, chosen_size = None, None, 64
-    for size in range(112, 56, -6):
-        font = get_font(size, bold=True, italic=True)
-        lines = wrap_words(draw, headline, font, 950)
-        if len(lines) <= 4 and len(lines) * size * 1.04 <= 390:
-            chosen_font, chosen_lines, chosen_size = font, lines, size
-            break
-    if chosen_font is None:
-        chosen_size = 58
-        chosen_font = get_font(chosen_size, bold=True, italic=True)
-        chosen_lines = wrap_words(draw, headline, chosen_font, 950)[:4]
-
-    y = 760 if has_image else 742
-    word_index = 0
-    line_height = int(chosen_size * 1.04)
-    for line in chosen_lines:
-        line_width = sum(draw.textlength(word, font=chosen_font) for word in line)
-        line_width += draw.textlength(" ", font=chosen_font) * (len(line) - 1)
-        x = (width - line_width) / 2
+    if story.get("category") == "meme":
+        headline = make_headline(story["title"], limit=110)
+    font, lines, size = fit_text(draw, headline, 950, 5 if story.get("category") == "meme" else 4,
+                                 96 if story.get("category") == "meme" else 84, 46)
+    y, index = text_y, 0
+    for line in lines:
+        line_w = sum(draw.textlength(w, font=font) for w in line)
+        line_w += draw.textlength(" ", font=font) * (len(line) - 1)
+        x = (width - line_w) / 2
         for word in line:
-            draw.text((x + 4, y + 4), word, font=chosen_font, fill=(0, 0, 0, 190))
-            draw.text((x, y), word, font=chosen_font, fill=word_colour(word, word_index))
-            x += draw.textlength(word + " ", font=chosen_font)
-            word_index += 1
-        y += line_height
+            draw.text((x + 4, y + 4), word, font=font, fill=(0, 0, 0, 190))
+            draw.text((x, y), word, font=font, fill=word_colour(word, index))
+            x += draw.textlength(word + " ", font=font)
+            index += 1
+        y += int(size * 1.07)
 
-    # Subheadline.
-    subheadline = story.get("subheadline") or make_subheadline(story)
-    sub_font = get_font(37, bold=False, italic=True)
-    sub_lines = wrap_words(draw, subheadline, sub_font, 900)[:2]
-    y += 18
-    for line in sub_lines:
-        draw.text((width / 2, y), " ".join(line), font=sub_font, anchor="ma",
-                  fill=(235, 235, 245))
-        y += 46
+    # subheadline, only if it fits above the footer
+    sub = make_subheadline(story)
+    if sub and y < 1120:
+        sub_font = get_font(36, bold=False, italic=True)
+        sub_lines = wrap_words(draw, sub, sub_font, 900)[:2]
+        y += 16
+        for line in sub_lines:
+            draw.text((width / 2, y), " ".join(line), font=sub_font,
+                      anchor="ma", fill=(228, 228, 240))
+            y += 46
 
-    if has_image and image_info:
+    # footer: handle left, photo credit right (no repeated badge)
+    draw.line((55, height - 92, width - 55, height - 92), fill=PURPLE, width=3)
+    draw.text((55, height - 72), HANDLE, font=get_font(30, bold=True, italic=True),
+              fill=WHITE)
+    if photo is not None and image_info:
         credit = truncate(
-            f"Photo: {image_info.get('creator', 'Unknown')} via "
-            f"{image_info.get('provider', 'source')} ({image_info.get('license', '')})",
-            72,
-        )
-        draw.text((56, 1234), credit, font=get_font(18, bold=False),
-                  fill=(210, 210, 225))
+            f"Photo: {image_info.get('creator','')} / {image_info.get('provider','')}",
+            44)
+        credit_font = get_font(21, bold=False)
+        draw.text((width - 55 - draw.textlength(credit, font=credit_font),
+                   height - 64), credit, font=credit_font, fill=(170, 170, 185))
 
-    # Footer.
-    draw.line((56, 1268, width - 56, 1268), fill=(190, 82, 255, 150), width=3)
-    draw.text((56, 1290), HANDLE, font=get_font(27, bold=True), fill=(255, 255, 255))
-    draw.text((width - 56, 1290), badge, font=get_font(27, bold=True), anchor="ra",
-              fill=(74, 255, 42))
-
+    output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    image.convert("RGB").save(output_path, "PNG")
+    canvas.convert("RGB").save(output_path, "PNG")
+    print(f"POSTER SAVED {output_path} | photo={'yes' if photo else 'typography'} "
+          f"| headline={headline!r}")
     return output_path
+
+
+
 
 
 # ---------------------------------------------------------------------------
@@ -1014,7 +949,7 @@ def send_discord_poster(webhook, story, caption, poster_path):
             "Risk: YELLOW, check the picture matches the story before posting"
         )
     else:
-        image_line = "Image: original WLG template, no copied photo | Risk: GREEN"
+        image_line = "Image: original WLG typography poster, no copied photo | Risk: GREEN"
     header = (
         f"**{CATEGORY_LABEL.get(story['category'], 'NEWS')}** | "
         f"Score: {story.get('score', '-')} | Source: {story['source']}\n"
@@ -1100,9 +1035,8 @@ def maybe_send_clip(state, webhook, dry_run):
     state["last_clip_sent"] = datetime.now(timezone.utc).isoformat()
     return True
 
-
 # ---------------------------------------------------------------------------
-# Main
+# Sample background + main
 # ---------------------------------------------------------------------------
 
 
@@ -1140,41 +1074,68 @@ def make_sample_background(path):
     return path
 
 
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
 def sample_mode():
     samples = [
-        {
-            "id": "sample-breaking", "category": "breaking", "score": 92,
-            "title": "Neon Strike 2 release date confirmed for Dec 12",
-            "summary": "The wait is finally over for fans of the shooter.",
-            "source": "Sample", "link": "",
-        },
-        {
-            "id": "sample-rumour", "category": "rumour", "score": 84,
-            "title": "Void Racer remake reportedly in development",
-            "summary": "Reports claim the remake could be announced soon.",
-            "source": "Sample", "link": "",
-        },
-        {
-            "id": "sample-free", "category": "free_game", "score": 95,
-            "title": "Starfall is free to claim on PC this week",
-            "summary": "Claim it before the offer expires and keep it forever.",
-            "source": "Sample", "link": "",
-        },
+        {"id": "sample-gta", "category": "leak", "score": 96,
+         "title": "GTA 6 map leak shows a much bigger Leonida, but there is a catch",
+         "summary": "Fans are pausing every second looking for hidden details.",
+         "source": "Sample", "link": ""},
+        {"id": "sample-fortnite", "category": "update", "score": 88,
+         "title": "Fortnite chapter update brings back a fan favourite mode",
+         "summary": "The mode returns this week with a few big changes.",
+         "source": "Sample", "link": ""},
+        {"id": "sample-free", "category": "free_game", "score": 95,
+         "title": "Starfall is free to claim on PC this week",
+         "summary": "Claim it before the offer expires and keep it forever.",
+         "source": "Sample", "link": ""},
     ]
     sample_bg = make_sample_background(OUT_DIR / "sample-background.jpg")
     samples.append({
         "id": "sample-picture", "category": "breaking", "score": 96,
         "title": "GTA 6 trailer breaks the internet again",
         "summary": "Fans are pausing every second looking for hidden details.",
-        "source": "Sample", "link": "",
-        "image_path": str(sample_bg),
-        "image": {"provider": "Sample test image", "license": "WLG test",
+        "source": "Sample", "link": "", "image_path": str(sample_bg),
+        "image": {"provider": "Sample", "license": "WLG test",
                   "creator": "WLG Bot", "path": str(sample_bg)},
     })
+    samples.append(meme_story())
     for story in samples:
         path = render_poster(story, OUT_DIR / f"{story['id']}.png")
-        print(f"\nSaved {path}")
-        print(make_caption(story))
+        print(f"\nSaved {path}\n{make_caption(story)}")
+    return 0
+
+
+def env_flag(name):
+    return os.getenv(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def force_test(webhook, dry_run):
+    """Send ONE poster now: top story, seen/score ignored, state untouched."""
+    print("FORCE TEST: ignoring seen.json and score threshold.")
+    print("PIXABAY_API_KEY present:", bool(os.getenv("PIXABAY_API_KEY", "").strip()))
+    stories = fetch_stories()
+    stories.sort(key=lambda s: (s["score"], s["published"]), reverse=True)
+    if stories:
+        story = stories[0]
+    else:
+        print("FORCE TEST: no feed stories, using built-in GTA test story.")
+        story = {"id": "force-test-gta", "category": "leak", "score": 99,
+                 "title": "GTA 6 map leak shows a much bigger Leonida, but there is a catch",
+                 "summary": "Fans are pausing every second looking for hidden details.",
+                 "source": "WLG force test", "link": ""}
+    print(f"FORCE TEST story: [{story['score']}] {story['title']}")
+    find_legit_image(story)
+    poster_path = render_poster(story, OUT_DIR / f"force-test-{story['id']}.png")
+    caption = make_caption(story)
+    if dry_run:
+        print(f"\n--- FORCE TEST dry run | {poster_path} ---\n{caption}")
+    else:
+        send_discord_poster(webhook, story, caption, poster_path)
+        print("FORCE TEST sent to Discord. seen.json was NOT changed.")
     return 0
 
 
@@ -1183,6 +1144,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sample", action="store_true", help="Make sample posters only")
     parser.add_argument("--dry-run", action="store_true", help="Do not send to Discord")
+    parser.add_argument("--force-test", action="store_true",
+                        help="Send one top-story poster now, ignore seen/score")
     parser.add_argument("--force-meme", action="store_true", help="Send today's meme now")
     parser.add_argument("--no-font-download", action="store_true")
     args = parser.parse_args()
@@ -1191,14 +1154,18 @@ def main():
     if args.sample:
         return sample_mode()
 
-    dry_run = args.dry_run or os.getenv("DRY_RUN", "").lower() in {"1", "true", "yes"}
+    dry_run = args.dry_run or env_flag("DRY_RUN")
     webhook_posters = os.getenv("DISCORD_WEBHOOK_POSTERS", "").strip()
     webhook_memes = os.getenv("DISCORD_WEBHOOK_MEMES", "").strip() or webhook_posters
     webhook_clips = os.getenv("DISCORD_WEBHOOK_CLIPS", "").strip() or webhook_posters
+    print("PIXABAY_API_KEY present:", bool(os.getenv("PIXABAY_API_KEY", "").strip()))
 
     if not dry_run and not webhook_posters:
         print("ERROR: DISCORD_WEBHOOK_POSTERS secret is missing.")
         return 2
+
+    if args.force_test or env_flag("FORCE_TEST"):
+        return force_test(webhook_posters, dry_run)
 
     try:
         max_posts = max(1, min(5, int(os.getenv("MAX_POSTS_PER_RUN", "2"))))
@@ -1211,8 +1178,10 @@ def main():
     fresh = [s for s in stories if s["id"] not in seen]
     fresh.sort(key=lambda s: (s["score"], s["published"]), reverse=True)
     chosen = [s for s in fresh if s["score"] >= 35][:max_posts]
-
     print(f"Fetched {len(stories)} stories, {len(fresh)} fresh, posting {len(chosen)}.")
+    if not chosen:
+        print("Nothing passed. Use FORCE_TEST=1 for a one-off test poster.")
+
     for story in chosen:
         find_legit_image(story)
         poster_path = render_poster(story, OUT_DIR / f"{story['id']}.png")
@@ -1224,17 +1193,14 @@ def main():
             send_discord_poster(webhook_posters, story, caption, poster_path)
             print(f"Sent to Discord: {story['title']}")
 
-    # Mark everything fresh as seen so old stories do not queue up later.
     for story in fresh:
         if story["id"] not in seen:
             state["seen"].append(story["id"])
             seen.add(story["id"])
 
-    # One meme per day, around 19:00 Kenya time (16:00 UTC).
     now = datetime.now(timezone.utc)
-    meme_due = args.force_meme or (
-        now.hour == 16 and state.get("last_meme_date") != str(now.date())
-    )
+    meme_due = args.force_meme or env_flag("FORCE_MEME") or (
+        now.hour == 16 and state.get("last_meme_date") != str(now.date()))
     if meme_due:
         story = meme_story()
         poster_path = render_poster(story, OUT_DIR / f"{story['id']}.png")
@@ -1256,3 +1222,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
