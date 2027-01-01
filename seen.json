@@ -102,7 +102,9 @@
     "f7851e4811194f3cba9e",
     "17c8b5804f630164f256",
     "50d5f2a8aadde0bdf6a9",
-    "ec596fff6ba52d15c375"
+    "ec596fff6ba52d15c375",
+    "62e1b5799608a5834833",
+    "8db654e57ac5d8de0062"
   ],
   "seen_titles": [
     "does gaming finally have its own d b cooper 4 months numerous brazen leaks cyberleek remains anonymous at large",
@@ -128,7 +130,9 @@
     "Feature: 50 Xbox Series X|S Games To Look Forward To In 2027",
     "Digimon World: Reloaded is Available Now",
     "Mattel Reveals an Epic Lineup of DC Comics Figures for 2027",
-    "Game of the Year: 20 Most Anticipated PS5 Games of 2027"
+    "Game of the Year: 20 Most Anticipated PS5 Games of 2027",
+    "splawik departs Wildcard",
+    "SPT Shutting Down As Battlestate Games Serves Cease-and-Desist Order"
   ],
   "last_digest": "2027-01-01",
   "watchlist": [
@@ -408,6 +412,14 @@
       "category": "new_game",
       "date_text": "",
       "found_at": "2027-01-01T20:39:28.348456+00:00"
+    },
+    {
+      "title": "splawik departs Wildcard",
+      "url": "https://www.hltv.org/news/46342/splawik-departs-wildcard",
+      "source": "HLTV",
+      "category": "competition",
+      "date_text": "",
+      "found_at": "2027-01-01T21:22:22.776367+00:00"
     }
   ]
 }
