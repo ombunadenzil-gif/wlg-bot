@@ -84,7 +84,10 @@
     "8485062d53055cb33980",
     "7eaacd8ced08544816b3",
     "753b3f7442abc7ed21e5",
-    "7889b297c20727df2392"
+    "7889b297c20727df2392",
+    "cf4ae1e111ea10ab037d",
+    "f5259c5ab1891d4ad65f",
+    "cb21553b77e97a817be6"
   ],
   "seen_titles": [
     "does gaming finally have its own d b cooper 4 months numerous brazen leaks cyberleek remains anonymous at large",
@@ -92,11 +95,13 @@
     "warren spector s cancelled stealth game goes open source as fate studio remains unknown",
     "cozy game launches january bringing all flavors simulation from godly prophecies animal villages",
     "metro 2039 dev labeled undesirable by russian government month from launch",
-    "free diamonds free fire all free fire redeem codes january 2027"
+    "free diamonds free fire all free fire redeem codes january 2027",
+    "JBOEN returns to BIG to replace gr1ks*",
+    "PlayStation Plus Monthly Games for January Include Standalone Ghost of Yotei Legends",
+    "Insider Gaming\u2019s Game of the Year 2026"
   ],
-  "last_design": "D05",
   "last_digest": "2027-01-01",
-  "launches": [
+  "watchlist": [
     {
       "title": "Skyblivion gets a release date after 14 years of development",
       "url": "https://www.dexerto.com/gaming/skyblivion-gets-a-release-date-after-14-years-of-development-3441121/",
@@ -117,6 +122,150 @@
       "source": "PC Gamer",
       "date_text": "January 28",
       "found_at": "2027-01-01T15:06:46.272625+00:00"
+    },
+    {
+      "title": "Insider Gaming\u2019s Game of the Year 2026",
+      "url": "https://insider-gaming.com/insider-gamings-game-of-the-year-2026/",
+      "source": "Insider Gaming",
+      "category": "awards",
+      "date_text": "",
+      "found_at": "2027-01-01T15:52:28.855939+00:00"
+    },
+    {
+      "title": "US approves plan to launch 88,000 satellites to power AI from space",
+      "url": "https://www.dexerto.com/entertainment/us-approves-plan-to-launch-88000-satellites-to-power-ai-from-space-3441275/",
+      "source": "Dexerto",
+      "category": "launch",
+      "date_text": "",
+      "found_at": "2027-01-01T15:52:28.855939+00:00"
+    },
+    {
+      "title": "JBOEN returns to BIG to replace gr1ks*",
+      "url": "https://www.hltv.org/news/46340/jboen-returns-to-big-to-replace-gr1ks",
+      "source": "HLTV",
+      "category": "competition",
+      "date_text": "",
+      "found_at": "2027-01-01T15:52:28.855939+00:00"
+    },
+    {
+      "title": "Eurogamer readers' top 50 games of 2026 - \"I really didn't want to be this basic\"",
+      "url": "https://www.eurogamer.net/eurogamer-readers-top-50-best-games-of-2026",
+      "source": "Eurogamer",
+      "category": "ranking",
+      "date_text": "",
+      "found_at": "2027-01-01T15:52:28.855939+00:00"
+    },
+    {
+      "title": "Lynn Vision shuts after five CS2 Majors as owner says it never made a profit on his watch",
+      "url": "https://esportsinsider.com/2027/01/lynn-vision-shuts-after-five-cs2-majors-as-owner-says-it-never-made-a-profit-on-his-watch",
+      "source": "Esports Insider",
+      "category": "competition",
+      "date_text": "",
+      "found_at": "2027-01-01T15:52:28.855939+00:00"
+    },
+    {
+      "title": "Final Fantasy 7 lead \"really worried\" it wouldn't sell, then it sold 2 million copies at launch",
+      "url": "https://www.gamesradar.com/games/final-fantasy/final-fantasy-7-lead-really-worried-the-iconic-jrpg-wouldnt-sell-before-it-launched-and-immediately-sold-2-million-copies/",
+      "source": "GamesRadar",
+      "category": "launch",
+      "date_text": "",
+      "found_at": "2027-01-01T15:52:28.855939+00:00"
+    },
+    {
+      "title": "Doom's John Romero: \"Our goal was to just destroy the previous game we made\"",
+      "url": "https://www.gamesradar.com/games/fps/quote-of-the-day-from-john-romero-our-goal-was-to-just-destroy-the-previous-game-we-made/",
+      "source": "GamesRadar",
+      "category": "awards",
+      "date_text": "",
+      "found_at": "2027-01-01T15:52:28.855939+00:00"
+    },
+    {
+      "title": "Resident Evil Requiem is still a winner of 2026 in my eyes, and it doesn't need physical trophies to prove it",
+      "url": "https://www.gamesradar.com/games/resident-evil/resident-evil-requiem-is-still-a-winner-of-2026-in-my-eyes-and-it-doesnt-need-physical-trophies-to-prove-it/",
+      "source": "GamesRadar",
+      "category": "awards",
+      "date_text": "",
+      "found_at": "2027-01-01T15:52:28.855939+00:00"
+    },
+    {
+      "title": "Game of the Year: Top 10 PS5 Soundtracks of 2026",
+      "url": "https://www.pushsquare.com/#article-210982",
+      "source": "Push Square",
+      "category": "awards",
+      "date_text": "",
+      "found_at": "2027-01-01T15:52:28.855939+00:00"
+    },
+    {
+      "title": "Game of the Year: #2 - 007 First Light Brings the Best of Hitman and Uncharted in One Chaotic Campaign",
+      "url": "https://www.pushsquare.com/#article-210645",
+      "source": "Push Square",
+      "category": "awards",
+      "date_text": "",
+      "found_at": "2027-01-01T15:52:28.855939+00:00"
+    },
+    {
+      "title": "Here Are All The Games Coming To The eShop This Week (31st December)",
+      "url": "https://www.nintendolife.com/#article-211097",
+      "source": "Nintendo Life",
+      "category": "launch",
+      "date_text": "this week",
+      "found_at": "2027-01-01T15:52:28.855939+00:00"
+    },
+    {
+      "title": "GameSir Reveals Project Tarantula 2, A Controller Than Can Swap Between Xbox And PlayStation Layouts",
+      "url": "https://www.purexbox.com/#article-211107",
+      "source": "Pure Xbox",
+      "category": "new_game",
+      "date_text": "",
+      "found_at": "2027-01-01T15:52:28.855939+00:00"
+    },
+    {
+      "title": "HellHeart Breaker coming to Nintendo Switch",
+      "url": "https://nintendoeverything.com/hellheart-breaker-coming-to-nintendo-switch/",
+      "source": "Nintendo Everything",
+      "category": "launch",
+      "date_text": "",
+      "found_at": "2027-01-01T15:52:28.855939+00:00"
+    },
+    {
+      "title": "Narrative road-trip RPG Ithaca announced for Nintendo Switch 2",
+      "url": "https://nintendoeverything.com/narrative-road-trip-rpg-ithaca-announced-for-nintendo-switch-2/",
+      "source": "Nintendo Everything",
+      "category": "new_game",
+      "date_text": "",
+      "found_at": "2027-01-01T15:52:28.855939+00:00"
+    },
+    {
+      "title": "Sonic Mania director reveals pitches after release, including \u201cworld of Mania in a 3D playground\u201d",
+      "url": "https://nintendoeverything.com/sonic-mania-director-reveals-pitches-after-release-including-world-of-mania-in-a-3d-playground/",
+      "source": "Nintendo Everything",
+      "category": "new_game",
+      "date_text": "",
+      "found_at": "2027-01-01T15:52:28.855939+00:00"
+    },
+    {
+      "title": "Steam Reveals the Most Profitable Games Released in 2026, Featuring Crimson Desert, Resident Evil Requiem and Phantom Blade Zero",
+      "url": "https://mp1st.com/news/steam-reveals-most-profitable-games-in-2026",
+      "source": "MP1st",
+      "category": "new_game",
+      "date_text": "",
+      "found_at": "2027-01-01T15:52:28.855939+00:00"
+    },
+    {
+      "title": "KIWOOM DRX releases four VALORANT players, leaving only yong and winter before Cup 1 qualifiers",
+      "url": "https://www.esports.net/news/gaming/kiwoom-drx-releases-four-valorant-players-leaving-only-yong-and-winter-before-cup-1-qualifiers/",
+      "source": "Esports.net",
+      "category": "competition",
+      "date_text": "",
+      "found_at": "2027-01-01T15:52:28.855939+00:00"
+    },
+    {
+      "title": "Black Clover: 6 Strongest Final Forms, Ranked",
+      "url": "https://gamerant.com/black-clover-strongest-final-forms-ranked/",
+      "source": "GameRant",
+      "category": "ranking",
+      "date_text": "",
+      "found_at": "2027-01-01T15:52:28.855939+00:00"
     }
   ]
 }
