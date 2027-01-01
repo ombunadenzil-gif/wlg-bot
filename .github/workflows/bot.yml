@@ -10,6 +10,11 @@ on:
         required: true
         default: true
         type: boolean
+      force_test:
+        description: "Send one test poster"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -36,9 +41,10 @@ jobs:
           DISCORD_WEBHOOK_POSTERS: ${{ secrets.DISCORD_WEBHOOK_POSTERS }}
           DISCORD_WEBHOOK_MEMES: ${{ secrets.DISCORD_WEBHOOK_MEMES }}
           DISCORD_WEBHOOK_CLIPS: ${{ secrets.DISCORD_WEBHOOK_CLIPS }}
-          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           IMAGE_MODE: "auto"
           DRY_RUN: ${{ inputs.dry_run }}
+          FORCE_TEST: ${{ inputs.force_test }}
           MAX_POSTS_PER_RUN: "2"
         run: python main.py
       - name: Save generated posters as a backup
@@ -50,7 +56,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
       - name: Remember which stories were already seen
-        if: ${{ !inputs.dry_run }}
+        if: ${{ !inputs.dry_run && !inputs.force_test }}
         run: |
           git config user.name "WLG Bot"
           git config user.email "wlg-bot@users.noreply.github.com"
