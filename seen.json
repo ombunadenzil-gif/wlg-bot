@@ -101,7 +101,8 @@
     "3cb762f1ca1ee1b1fe63",
     "f7851e4811194f3cba9e",
     "17c8b5804f630164f256",
-    "50d5f2a8aadde0bdf6a9"
+    "50d5f2a8aadde0bdf6a9",
+    "ec596fff6ba52d15c375"
   ],
   "seen_titles": [
     "does gaming finally have its own d b cooper 4 months numerous brazen leaks cyberleek remains anonymous at large",
@@ -126,7 +127,8 @@
     "PC Gamer crusty RPG obsessive Ted Litchfield's top 10 games of the year",
     "Feature: 50 Xbox Series X|S Games To Look Forward To In 2027",
     "Digimon World: Reloaded is Available Now",
-    "Mattel Reveals an Epic Lineup of DC Comics Figures for 2027"
+    "Mattel Reveals an Epic Lineup of DC Comics Figures for 2027",
+    "Game of the Year: 20 Most Anticipated PS5 Games of 2027"
   ],
   "last_digest": "2027-01-01",
   "watchlist": [
@@ -390,6 +392,22 @@
       "category": "launch",
       "date_text": "",
       "found_at": "2027-01-01T19:58:43.989100+00:00"
+    },
+    {
+      "title": "Game of the Year: 20 Most Anticipated PS5 Games of 2027",
+      "url": "https://www.pushsquare.com/#article-210653",
+      "source": "Push Square",
+      "category": "awards",
+      "date_text": "",
+      "found_at": "2027-01-01T20:39:28.348456+00:00"
+    },
+    {
+      "title": "Cards After Midnight announced for Nintendo Switch",
+      "url": "https://nintendoeverything.com/cards-after-midnight-announced-for-nintendo-switch/",
+      "source": "Nintendo Everything",
+      "category": "new_game",
+      "date_text": "",
+      "found_at": "2027-01-01T20:39:28.348456+00:00"
     }
   ]
 }
