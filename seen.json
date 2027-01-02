@@ -109,7 +109,8 @@
     "0b1bbeceaddeb52d094f",
     "5908aba85ea288b809f0",
     "ad73a3bac9a9debfb78d",
-    "ce8f62e67691dd2fc307"
+    "ce8f62e67691dd2fc307",
+    "3f8f3a7a550b575e05f8"
   ],
   "seen_titles": [
     "does gaming finally have its own d b cooper 4 months numerous brazen leaks cyberleek remains anonymous at large",
@@ -142,11 +143,22 @@
     "XBOX CEO Believes Gaming Will Drive \u2018Superintelligent\u2019 AI in 2027",
     "Rumour: Another LEGO 'Smart Play' Pok\u00e9mon Set Might Have Been Leaked",
     "Switch 1 & 2 F2P 'The New Denpa Men' Is Getting An Offline Version",
-    "Video: Melty Blood: Twi-Lumina Official Opening Animation Unveiled"
+    "Video: Melty Blood: Twi-Lumina Official Opening Animation Unveiled",
+    "Rumour: LEGO Star Wars: The Skywalker Saga Switch 2 Physical Release Spotted"
   ],
   "last_digest": "2027-01-02",
   "watchlist": [],
-  "sent_history": [],
+  "sent_history": [
+    {
+      "title": "Rumour: LEGO Star Wars: The Skywalker Saga Switch 2 Physical Release Spotted",
+      "url": "https://www.nintendolife.com/news/2027/01/rumour-lego-star-wars-the-skywalker-saga-switch-2-physical-release-spotted",
+      "subject": "Switch 2",
+      "category": "leak_rumour",
+      "score": 89,
+      "small_launch": false,
+      "sent_at": "2027-01-02T07:23:01.910211+00:00"
+    }
+  ],
   "digest_queue": [],
   "last_score_digest": "2027-01-02-08",
   "last_watchlist_digest": "2027-01-02-08"
