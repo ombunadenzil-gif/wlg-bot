@@ -159,7 +159,30 @@
       "sent_at": "2027-01-02T07:23:01.910211+00:00"
     }
   ],
-  "digest_queue": [],
+  "digest_queue": [
+    {
+      "title": "Coin Master Free Spins and Coins Codes\u2014January 2027 Active Promo Codes",
+      "url": "https://insider-gaming.com/coin-master-free-spins-and-coins-promo-codes/",
+      "summary": "Get the latest free spins codes and links for Coin Master in this guide. The latest active links for your rewards are right here!",
+      "source": "Insider Gaming",
+      "published": "2027-01-02T09:18:01+00:00",
+      "score": 80,
+      "category": "free_game",
+      "subject": "",
+      "subject_from_title": false,
+      "small_launch": false,
+      "reasons": [
+        "fresh",
+        "free game saves and shares",
+        "codes people save"
+      ],
+      "risk": "REPORTED",
+      "tier": "TIER 1",
+      "evidence": "",
+      "corroboration": [],
+      "queued_at": "2027-01-02T09:39:47.206014+00:00"
+    }
+  ],
   "last_score_digest": "2027-01-02-08",
   "last_watchlist_digest": "2027-01-02-08"
 }
