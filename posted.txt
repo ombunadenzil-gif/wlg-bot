@@ -1,0 +1,5 @@
+# WLG posted stories
+# Add one exact story title per line after we post it.
+# The bot will never send a matching story again.
+# Lines starting with # are ignored.
+bbno$ apologizes after New Year's concert with Ironmouse crashes VRChat servers
