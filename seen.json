@@ -110,7 +110,8 @@
     "5908aba85ea288b809f0",
     "ad73a3bac9a9debfb78d",
     "ce8f62e67691dd2fc307",
-    "3f8f3a7a550b575e05f8"
+    "3f8f3a7a550b575e05f8",
+    "636a4cff577b2affe5a7"
   ],
   "seen_titles": [
     "does gaming finally have its own d b cooper 4 months numerous brazen leaks cyberleek remains anonymous at large",
@@ -144,7 +145,8 @@
     "Rumour: Another LEGO 'Smart Play' Pok\u00e9mon Set Might Have Been Leaked",
     "Switch 1 & 2 F2P 'The New Denpa Men' Is Getting An Offline Version",
     "Video: Melty Blood: Twi-Lumina Official Opening Animation Unveiled",
-    "Rumour: LEGO Star Wars: The Skywalker Saga Switch 2 Physical Release Spotted"
+    "Rumour: LEGO Star Wars: The Skywalker Saga Switch 2 Physical Release Spotted",
+    "These Five Games Are Coming To Xbox Next Week (January 4-8)"
   ],
   "last_digest": "2027-01-02",
   "watchlist": [],
@@ -157,6 +159,15 @@
       "score": 89,
       "small_launch": false,
       "sent_at": "2027-01-02T07:23:01.910211+00:00"
+    },
+    {
+      "title": "These Five Games Are Coming To Xbox Next Week (January 4-8)",
+      "url": "https://www.purexbox.com/news/2027/01/these-five-games-are-coming-to-xbox-next-week-january-4-8",
+      "subject": "Xbox",
+      "category": "launch",
+      "score": 87,
+      "small_launch": false,
+      "sent_at": "2027-01-02T13:36:12.910349+00:00"
     }
   ],
   "digest_queue": [
@@ -203,6 +214,52 @@
       "evidence": "",
       "corroboration": [],
       "queued_at": "2027-01-02T10:20:13.544280+00:00"
+    },
+    {
+      "title": "NVIDIA RTX 3060 Takes Back Number One Position On Steam Charts, Leaving RTX 5070 Behind As 8 GB VRAM Configurations Cross The 35% Mark",
+      "url": "https://wccftech.com/nvidia-rtx-3060-takes-back-number-one-position-on-steam-charts/",
+      "summary": "Older GPUs are now claiming their original positions back while newer GPUs like RTX 5070 and 5070 Ti continue to lose their share. Steam Hardware Survey for December 2026 Puts GeForce RTX 3060 at the Top Spot with 3.55% Share While Higher System RAM Configuration Sees a Decline The GeForce RTX 5070 couldn't stay at the number one spot for long. According to the previous Steam Hardware Surveys, the popular Blackwell GPU was...",
+      "source": "Wccftech",
+      "published": "2027-01-02T13:10:56+00:00",
+      "score": 75,
+      "category": "ranking",
+      "subject": "Steam",
+      "subject_from_title": true,
+      "small_launch": false,
+      "reasons": [
+        "fresh",
+        "Steam pulls comments",
+        "ranking people will fight over"
+      ],
+      "risk": "REPORTED",
+      "tier": "RUMOUR WATCH",
+      "evidence": "",
+      "corroboration": [],
+      "queued_at": "2027-01-02T13:36:12.910349+00:00"
+    },
+    {
+      "title": "StarVaders, a grid-based tactics game with deckbuilding, coming to Nintendo Switch [update: release date]",
+      "url": "https://nintendoeverything.com/starvaders-a-grid-based-tactics-game-with-deckbuilding-coming-to-nintendo-switch/",
+      "summary": "October 28, 2025: Joystick Ventures and Playworks made it known today that they\u2019re planning StarVaders for Nintendo Switch. The two sides are currently keeping quiet on launch timing. StarVaders is a roguelike deckbuilder with grid-based tactics battles. In the game, you\u2019ll control a powerful mech as you fight off the alien invasion. Learn more in the following overview: The alien...",
+      "source": "Nintendo Everything",
+      "published": "2027-01-02T13:00:21+00:00",
+      "score": 70,
+      "category": "launch",
+      "subject": "Nintendo Switch",
+      "subject_from_title": true,
+      "small_launch": true,
+      "reasons": [
+        "fresh",
+        "Nintendo Switch pulls comments",
+        "launch or date",
+        "update",
+        "small announcement"
+      ],
+      "risk": "REPORTED",
+      "tier": "TIER 2",
+      "evidence": "",
+      "corroboration": [],
+      "queued_at": "2027-01-02T13:36:12.910349+00:00"
     }
   ],
   "last_score_digest": "2027-01-02-08",
